@@ -1,0 +1,185 @@
+.shot {
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 84px;
+  font-family: Arial, sans-serif;
+  color: #202521;
+}
+.shot * {
+  box-sizing: border-box;
+}
+.cover {
+  background: #f1dfc1;
+}
+.imprint,
+.foot,
+.transport {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.imprint,
+.foot,
+.artist {
+  font:
+    bold 32px / 1.2 "Courier New",
+    monospace;
+  letter-spacing: 2px;
+}
+.imprint {
+  border-bottom: 4px solid currentColor;
+  padding-bottom: 24px;
+}
+.cover .artist {
+  margin-top: 92px;
+}
+.album,
+.call {
+  font-size: 224px;
+  line-height: 0.79;
+  letter-spacing: -18px;
+  font-weight: 800;
+  z-index: 1;
+  margin-top: 34px;
+}
+.album em,
+.call em {
+  font-family: Georgia, serif;
+  font-weight: 400;
+}
+.sleeve {
+  position: absolute;
+  top: 760px;
+  left: -140px;
+  transform: rotate(-16deg);
+}
+.vinyl {
+  width: 1360px;
+  height: 1360px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background:
+    repeating-radial-gradient(
+      circle,
+      transparent 0 6px,
+      #eddbbd30 7px 8px,
+      transparent 9px 13px
+    ),
+    conic-gradient(
+      from 25deg,
+      #101715,
+      #56605a,
+      #16211d,
+      #202822,
+      #72756a,
+      #131b17,
+      #101715
+    );
+  box-shadow: 0 22px 30px #16251c40;
+}
+.label {
+  width: 35%;
+  height: 35%;
+  border-radius: 50%;
+  background: #ff6842;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 3%;
+  position: relative;
+}
+.label i,
+.cta-mark i {
+  width: 12%;
+  height: 44%;
+  background: #14251e;
+  transform: skew(-16deg);
+}
+.label b {
+  position: absolute;
+  width: 5%;
+  aspect-ratio: 1;
+  background: #eee0cc;
+  border-radius: 50%;
+}
+.foot {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 30px 84px;
+  background: #f1dfc1;
+}
+.playback {
+  background: #142925;
+  color: #f6e6c8;
+}
+.small-record {
+  position: absolute;
+  top: 218px;
+  left: 150px;
+}
+.small-record .vinyl {
+  width: 780px;
+  height: 780px;
+}
+.track {
+  position: absolute;
+  left: 84px;
+  right: 84px;
+  bottom: 130px;
+}
+.track strong {
+  font:
+    italic 140px / 1.35 Georgia,
+    serif;
+  letter-spacing: -8px;
+}
+.wave {
+  height: 115px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 38px 0;
+}
+.wave i {
+  flex: 1;
+  border-radius: 6px;
+}
+.transport {
+  border-top: 3px solid #71837b;
+  padding-top: 32px;
+  font-size: 34px;
+}
+.transport b {
+  background: #ff6842;
+  color: #14251e;
+  border-radius: 50%;
+  width: 122px;
+  height: 122px;
+  display: grid;
+  place-items: center;
+  font-size: 52px;
+}
+.cta {
+  background: #ff6842;
+}
+.cta-mark {
+  display: flex;
+  gap: 42px;
+  justify-content: center;
+  align-items: center;
+  height: 970px;
+}
+.cta-mark i {
+  height: 520px;
+  width: 130px;
+}
+.call {
+  position: absolute;
+  left: 72px;
+  bottom: 150px;
+  font-size: 196px;
+  line-height: 0.94;
+}
