@@ -19,6 +19,14 @@ import {
   sessionOptions,
   startSession,
 } from "./auth.ts";
+import { displayMaterialName, materialUsage } from "./materials.ts";
+import { writeTransaction } from "./transaction.ts";
+import { createVideoChat } from "./video-chat.ts";
+import {
+  expireAttempts,
+  readVideoState,
+  saveVideoEdit,
+} from "./video-store.ts";
 
 class HttpError extends Error {
   readonly status: number;
@@ -33,6 +41,7 @@ const forbidden = () =>
   new HttpError(403, "У вас нет доступа к редактированию.");
 const upload = multer({
   storage: multer.memoryStorage(),
+  defParamCharset: "utf8",
   limits: { fileSize: 10 * 1024 * 1024, files: 2, fields: 0 },
 });
 
@@ -82,8 +91,10 @@ export function createApp(
   db: DatabaseSync,
   origin: string,
   serveClient = false,
+  videoOptions?: Parameters<typeof createVideoChat>[1],
 ) {
   const app = express();
+  const submitVideo = createVideoChat(db, videoOptions);
   app.disable("x-powered-by");
   const cookies = sessionOptions(origin);
   app.use("/api", (req, res, next) => {
@@ -99,6 +110,7 @@ export function createApp(
     }
     next();
   });
+  app.use("/api/workspace/:id/video", express.json({ limit: "64kb" }));
   app.use("/api", express.json({ limit: "8kb" }));
 
   function requireViewer(req: Request) {
@@ -209,17 +221,42 @@ export function createApp(
       req,
       req.params.id,
     );
+    const videoState = readVideoState(db, id);
+    const usage = materialUsage(db, id);
     const materials = (
       db
         .prepare(
           "SELECT id, name FROM materials WHERE project_id = ? ORDER BY rowid",
         )
-        .all(id) as Omit<Material, "url">[]
+        .all(id) as Pick<Material, "id" | "name">[]
     ).map((item) => ({
       ...item,
+      name: displayMaterialName(item.name),
+      usage: usage.get(item.id) ?? null,
       url: `/api/workspace/${id}/materials/${item.id}`,
     }));
-    res.json({ id, title, author, coverUrl, preview, materials });
+    res.json({
+      id,
+      title,
+      author,
+      coverUrl,
+      preview,
+      materials,
+      ...videoState,
+    });
+  });
+  app.post("/api/workspace/:id/chat", (req, res) => {
+    const projectId = req.params.id;
+    const authorize = () => requireEditor(req, projectId);
+    if (authorize().preview)
+      throw new HttpError(409, "Создайте черновик, чтобы сгенерировать ролик.");
+    const result = submitVideo(projectId, req.body, authorize);
+    res.status(result.status).json(result.body);
+  });
+  app.patch("/api/workspace/:id/video", (req, res) => {
+    const { id } = requireEditor(req, req.params.id);
+    const result = saveVideoEdit(db, id, req.body);
+    res.status(result.status).json(result.body);
   });
   app.patch("/api/workspace/:id", (req, res) => {
     const { id } = requireEditor(req, req.params.id);
@@ -255,6 +292,46 @@ export function createApp(
       res.status(201).json({ uploaded: images.length });
     },
   );
+  app.delete("/api/workspace/:id/materials/:material", (req, res) => {
+    const { id } = requireEditor(req, req.params.id);
+    const material = req.params.material;
+    writeTransaction(db, () => {
+      expireAttempts(db, id);
+      if (materialUsage(db, id).has(material))
+        throw new HttpError(
+          409,
+          "Изображение используется в ролике или при генерации.",
+        );
+      const deleted = db
+        .prepare("DELETE FROM materials WHERE project_id = ? AND id = ?")
+        .run(id, material);
+      if (!deleted.changes) throw new HttpError(404, "Изображение не найдено.");
+    });
+    res.status(204).end();
+  });
+  app.delete("/api/workspace/:id", (req, res) => {
+    const { id, preview } = requireEditor(req, req.params.id);
+    if (preview)
+      throw new HttpError(409, "Опубликованное демо защищено от удаления.");
+    writeTransaction(db, () => {
+      expireAttempts(db, id);
+      if (
+        db
+          .prepare(
+            "SELECT 1 FROM video_attempts WHERE project_id = ? AND status = 'pending'",
+          )
+          .get(id)
+      )
+        throw new HttpError(
+          409,
+          "Дождитесь завершения генерации перед удалением проекта.",
+        );
+      db.prepare("DELETE FROM video_attempts WHERE project_id = ?").run(id);
+      db.prepare("DELETE FROM materials WHERE project_id = ?").run(id);
+      db.prepare("DELETE FROM projects WHERE id = ?").run(id);
+    });
+    res.status(204).end();
+  });
   app.get("/api/workspace/:id/materials/:material", (req, res) => {
     const { id } = requireEditor(req, req.params.id);
     const file = db

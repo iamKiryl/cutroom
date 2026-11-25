@@ -1,8 +1,19 @@
-import { type FormEvent, lazy, Suspense, useCallback, useState } from "react";
+import {
+  type FormEvent,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { ApiError, api, errorMessage, json, useResource } from "./api";
+import { ProjectChat } from "./ProjectChat";
+import { ProjectMaterials } from "./ProjectMaterials";
 import type { PublishedProject, Viewer, Workspace } from "./types";
 
 const DemoPlayer = lazy(() => import("../video/DemoPlayer"));
+const ProjectTimeline = lazy(() => import("./ProjectTimeline"));
 
 function ProjectEditor({
   project,
@@ -16,30 +27,38 @@ function ProjectEditor({
   const [status, setStatus] = useState("");
   const path = `/workspace/${project.id}`;
 
-  async function submit(
-    event: FormEvent<HTMLFormElement>,
-    mode: "title" | "upload",
-  ) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
+    const data = new FormData(event.currentTarget);
     setBusy(true);
     setStatus("");
     setError("");
     try {
-      if (mode === "title") {
-        await api(path, json("PATCH", { title: data.get("title") }));
-        setStatus("Название сохранено.");
-      } else {
-        await api(`${path}/materials`, { method: "POST", body: data });
-        form.reset();
-        setStatus("Изображения загружены.");
-      }
+      await api(path, json("PATCH", { title: data.get("title") }));
       await update();
+      setStatus("Название сохранено.");
     } catch (error) {
-      setStatus("");
       setError(errorMessage(error));
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteProject() {
+    if (
+      !window.confirm(
+        `Удалить проект «${project.title}», его материалы, ролики и историю?`,
+      )
+    )
+      return;
+    setBusy(true);
+    setStatus("");
+    setError("");
+    try {
+      await api(path, { method: "DELETE" });
+      location.assign("/?filter=mine");
+    } catch (error) {
+      setError(errorMessage(error));
       setBusy(false);
     }
   }
@@ -47,7 +66,7 @@ function ProjectEditor({
   return (
     <section className="panel workspace">
       <h2>Редактирование проекта</h2>
-      <form className="editor" onSubmit={(event) => submit(event, "title")}>
+      <form className="editor" onSubmit={submit}>
         <label>
           Название проекта
           <input
@@ -61,39 +80,18 @@ function ProjectEditor({
           Сохранить название
         </button>
       </form>
-      <h2>Материалы</h2>
-      <form className="editor" onSubmit={(event) => submit(event, "upload")}>
-        <label>
-          Изображения
-          <input
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            name="images"
-            multiple
-            required
-          />
-        </label>
-        <button type="submit" className="primary" disabled={busy}>
-          Загрузить
+      {!project.preview && (
+        <button
+          className="danger"
+          type="button"
+          disabled={busy || project.attempts.at(-1)?.status === "pending"}
+          onClick={deleteProject}
+        >
+          Удалить проект
         </button>
-      </form>
-      <p className="muted">
-        PNG, JPEG или WebP. До двух изображений за раз, до 10 МБ каждое.
-      </p>
+      )}
       {error && <p role="alert">{error}</p>}
       {status && <p role="status">{status}</p>}
-      {project.materials.length > 0 && (
-        <ul className="materials">
-          {project.materials.map((material) => (
-            <li key={material.id}>
-              <a href={material.url}>
-                <img src={material.url} alt="" />
-                {material.name}
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
     </section>
   );
 }
@@ -105,6 +103,7 @@ export function ProjectPage({
   id: string;
   viewer: Viewer | null;
 }) {
+  const [hasUnsavedEdit, setHasUnsavedEdit] = useState(false);
   const [updated, setUpdated] = useState<Workspace>();
   const [shareStatus, setShareStatus] = useState("");
   const [showLink, setShowLink] = useState(false);
@@ -129,6 +128,45 @@ export function ProjectPage({
   const project = updated ?? data;
   const editing = project && "materials" in project ? project : null;
   const shareUrl = new URL(`/projects/${id}`, location.origin).href;
+
+  const refreshOrder = useRef(0);
+  const refresh = useCallback(
+    async (signal?: AbortSignal) => {
+      const order = ++refreshOrder.current;
+      const workspace = await api<Workspace>(`/workspace/${id}`, { signal });
+      if (!signal?.aborted && refreshOrder.current === order)
+        setUpdated(workspace);
+    },
+    [id],
+  );
+  const pending = editing?.attempts.at(-1)?.status === "pending";
+  const [pollError, setPollError] = useState("");
+
+  useEffect(() => {
+    if (!pending) return;
+    const controller = new AbortController();
+    const timer = window.setInterval(async () => {
+      try {
+        await refresh(controller.signal);
+        if (!controller.signal.aborted) setPollError("");
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          if (
+            error instanceof ApiError &&
+            [401, 403, 404].includes(error.status)
+          ) {
+            location.reload();
+          } else {
+            setPollError("Не удалось обновить статус. Повторяем запрос…");
+          }
+        }
+      }
+    }, 1500);
+    return () => {
+      window.clearInterval(timer);
+      controller.abort();
+    };
+  }, [pending, refresh]);
 
   async function copy() {
     try {
@@ -175,18 +213,34 @@ export function ProjectPage({
               <Suspense fallback={<p role="status">Загрузка видео…</p>}>
                 <DemoPlayer />
               </Suspense>
+            ) : editing?.video ? (
+              <Suspense fallback={<p role="status">Загрузка видео…</p>}>
+                <ProjectTimeline
+                  key={editing.video.id}
+                  projectId={editing.id}
+                  video={editing.video}
+                  materials={editing.materials}
+                  onDirty={setHasUnsavedEdit}
+                />
+              </Suspense>
             ) : (
               <section className="panel empty-preview">
                 <h2>Видео ещё не создано</h2>
               </section>
             )}
             {editing && (
-              <ProjectEditor
-                project={editing}
-                update={async () =>
-                  setUpdated(await api<Workspace>(`/workspace/${id}`))
-                }
-              />
+              <div className="project-tools">
+                <ProjectEditor project={editing} update={refresh} />
+                <ProjectMaterials project={editing} refresh={refresh} />
+                {!editing.preview && (
+                  <ProjectChat
+                    project={editing}
+                    refresh={refresh}
+                    hasUnsavedEdit={hasUnsavedEdit}
+                  />
+                )}
+                {pending && pollError && <p role="alert">{pollError}</p>}
+              </div>
             )}
           </div>
         </>
