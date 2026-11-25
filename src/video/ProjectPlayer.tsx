@@ -108,6 +108,7 @@ function ImageScene({
             <SceneEffect
               key={key}
               action={effect}
+              actions={scene.actions}
               frame={frame}
               imageHeight={imageHeight}
               imageWidth={imageWidth}

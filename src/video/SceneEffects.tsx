@@ -1,7 +1,7 @@
 import type { CSSProperties, PointerEvent } from "react";
 import { useRef, useState } from "react";
 import { AbsoluteFill, interpolate } from "remotion";
-import { cursorPosition } from "./cursor-path";
+import { cursorLeadIn, cursorPosition } from "./cursor-path";
 import { cursorPointLimit, defaultCursorColor } from "./project-effects";
 import type { Action, Area, CursorPoint } from "./project-plan";
 
@@ -32,11 +32,13 @@ function areaStyle(area: Area): CSSProperties {
 
 export function SceneEffect({
   action,
+  actions,
   frame,
   imageHeight,
   imageWidth,
 }: {
   action: Action;
+  actions: readonly Action[];
   frame: number;
   imageHeight: number;
   imageWidth: number;
@@ -118,13 +120,18 @@ export function SceneEffect({
     const travel = Math.min(1, amount / 0.68);
     const x = area.x + area.width / 2;
     const y = area.y + area.height / 2;
+    const leadIn = cursorLeadIn(actions, startFrame);
+    const from = leadIn?.position ?? {
+      x: Math.max(0, x - 0.1),
+      y: Math.min(1, y + 0.12),
+    };
     return (
       <div
         data-effect={kind}
         style={{
           position: "absolute",
-          left: `${(x + (Math.max(0, x - 0.1) - x) * (1 - travel)) * 100}%`,
-          top: `${(y + (Math.min(1, y + 0.12) - y) * (1 - travel)) * 100}%`,
+          left: `${(from.x + (x - from.x) * travel) * 100}%`,
+          top: `${(from.y + (y - from.y) * travel) * 100}%`,
           filter: "drop-shadow(0 0 3px #16251c)",
           pointerEvents: "none",
         }}
@@ -144,7 +151,7 @@ export function SceneEffect({
             }}
           />
         )}
-        <CursorArrow />
+        <CursorArrow color={action.cursorColor ?? leadIn?.color} />
       </div>
     );
   }

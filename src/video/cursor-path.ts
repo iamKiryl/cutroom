@@ -1,4 +1,23 @@
-import type { CursorPoint } from "./project-plan.ts";
+import type { Action, CursorPoint } from "./project-plan.ts";
+
+export function cursorLeadIn(actions: readonly Action[], clickFrame: number) {
+  for (let index = actions.length - 1; index >= 0; index--) {
+    const action = actions[index];
+    if (
+      action.kind === "move_cursor" &&
+      action.enabled &&
+      action.endFrame === clickFrame &&
+      action.path &&
+      action.path.length >= 2
+    ) {
+      return {
+        position: action.path[action.path.length - 1],
+        color: action.cursorColor,
+      };
+    }
+  }
+  return undefined;
+}
 
 export function cursorPosition(
   points: readonly CursorPoint[],

@@ -5,8 +5,12 @@ import {
   insertEffect,
   matchingEffects,
 } from "../src/projects/effect-commands.ts";
-import { cursorPosition } from "../src/video/cursor-path.ts";
-import { type EditablePlan, planIssue } from "../src/video/project-plan.ts";
+import { cursorLeadIn, cursorPosition } from "../src/video/cursor-path.ts";
+import {
+  type Action,
+  type EditablePlan,
+  planIssue,
+} from "../src/video/project-plan.ts";
 import { editablePlanSchema } from "../src/video/project-schema.ts";
 
 test("a cursor moves over the path at a constant speed in image pixels", () => {
@@ -23,6 +27,27 @@ test("a cursor moves over the path at a constant speed in image pixels", () => {
     x: 1,
     y: 1,
   });
+});
+
+test("a click inherits the endpoint and color only from an adjacent enabled route", () => {
+  const endpoint = { x: 0.65, y: 0.4 };
+  const route: Action = {
+    kind: "move_cursor",
+    startFrame: 0,
+    endFrame: 24,
+    enabled: true,
+    area: null,
+    text: null,
+    count: null,
+    path: [{ x: 0.2, y: 0.2 }, endpoint],
+    cursorColor: "#26a269",
+  };
+  assert.deepEqual(cursorLeadIn([route], 24), {
+    position: endpoint,
+    color: "#26a269",
+  });
+  assert.equal(cursorLeadIn([route], 25), undefined);
+  assert.equal(cursorLeadIn([{ ...route, enabled: false }], 24), undefined);
 });
 
 test("cursor routes require valid points and time without requiring paths on older effects", () => {
