@@ -1,0 +1,133 @@
+import type { DatabaseSync } from "node:sqlite";
+import { z } from "zod";
+import { callCreateVideo } from "./create-video.ts";
+import {
+  createGeminiPlanner,
+  GenerationError,
+  type SourceImage,
+  type VideoPlanner,
+} from "./gemini.ts";
+import { writeTransaction } from "./transaction.ts";
+import { expireAttempts, readAttempt } from "./video-store.ts";
+
+const submission = z.strictObject({
+  brief: z.string().trim().min(1).max(2000),
+  materialIds: z
+    .tuple([z.uuid(), z.uuid()])
+    .refine(([first, second]) => first !== second),
+  submissionId: z.uuid(),
+});
+
+export function createVideoChat(
+  db: DatabaseSync,
+  {
+    planner = createGeminiPlanner(),
+    timeoutMs = 90_000,
+  }: {
+    planner?: VideoPlanner;
+    timeoutMs?: number;
+  } = {},
+) {
+  return (projectId: string, body: unknown, authorize: () => unknown) => {
+    const parsed = submission.safeParse(body);
+    if (!parsed.success)
+      return {
+        status: 400,
+        body: {
+          error:
+            "Введите бриф до 2000 символов и выберите два разных изображения.",
+        },
+      };
+    const { brief, materialIds, submissionId } = parsed.data;
+    const selectImage = db.prepare(
+      "SELECT id, bytes FROM materials WHERE project_id = ? AND id = ?",
+    );
+    const deadline = Date.now() + timeoutMs;
+
+    // Reserve before the first asynchronous operation, across requests and database connections.
+    const reserved = writeTransaction(db, () => {
+      expireAttempts(db, projectId);
+      const previous = readAttempt(db, projectId, submissionId);
+      if (previous) return { status: 200, body: previous };
+      const active = db
+        .prepare(
+          "SELECT 1 FROM video_attempts WHERE project_id = ? AND status = 'pending'",
+        )
+        .get(projectId);
+      if (active)
+        return {
+          status: 409,
+          body: { error: "Дождитесь завершения текущей генерации." },
+        };
+      const images: SourceImage[] = [];
+      for (const id of materialIds) {
+        const image = selectImage.get(projectId, id) as SourceImage | undefined;
+        if (!image)
+          return {
+            status: 400,
+            body: { error: "Выберите два изображения из этого проекта." },
+          };
+        images.push(image);
+      }
+      db.prepare(`
+          INSERT INTO video_attempts(project_id, submission_id, brief, material_ids, status, deadline)
+          VALUES (?, ?, ?, ?, 'pending', ?)
+        `).run(
+        projectId,
+        submissionId,
+        brief,
+        JSON.stringify(materialIds),
+        deadline,
+      );
+      return {
+        status: 202,
+        body: {
+          brief,
+          materialIds,
+          submissionId,
+          status: "pending",
+          error: null,
+        } as const,
+        images,
+      };
+    });
+
+    if ("images" in reserved && reserved.images) {
+      const attempt = reserved.body;
+      const controller = new AbortController();
+      const timer = setTimeout(
+        () => controller.abort(),
+        Math.max(0, deadline - Date.now()),
+      );
+      timer.unref();
+      void (async () => {
+        try {
+          const proposal = await planner(
+            brief,
+            reserved.images,
+            controller.signal,
+          );
+          await callCreateVideo(
+            { db, projectId, attempt, authorize },
+            proposal,
+          );
+        } catch (error) {
+          const message = controller.signal.aborted
+            ? "Время ожидания Gemini истекло. Повторите попытку."
+            : error instanceof GenerationError
+              ? error.message
+              : "Не удалось подготовить ролик. Повторите попытку.";
+          db.prepare(`
+            UPDATE video_attempts SET status = 'failed', error = ?
+            WHERE project_id = ? AND submission_id = ? AND status = 'pending'
+          `).run(message, projectId, submissionId);
+        } finally {
+          clearTimeout(timer);
+        }
+      })().catch(() =>
+        console.error("Не удалось сохранить результат видеочата."),
+      );
+    }
+    return { status: reserved.status, body: reserved.body };
+  };
+}

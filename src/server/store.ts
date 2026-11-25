@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { createVideoTables } from "./video-store.ts";
 
 export function openStore(path: string) {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
@@ -39,5 +40,6 @@ export function openStore(path: string) {
       'audio-player', 'Audio Player · демо', 'Cutroom', '/audio-player-cover.png', 'audio-player'
     );
   `);
+  createVideoTables(db);
   return db;
 }
