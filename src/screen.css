@@ -1,11 +1,22 @@
 :root {
-  color-scheme: light;
+  color-scheme: dark;
   font-family: "Inter", system-ui, sans-serif;
-  color: #1e211e;
-  background: #f7f6f2;
-  --line: #dedcd3;
-  --muted: #5d635b;
-  --accent: #ee5a38;
+  color: var(--text);
+  background: var(--canvas);
+  --canvas: #191b1e;
+  --panel: #25272b;
+  --control: #303238;
+  --well: #1f2125;
+  --text: #eceef2;
+  --line: #44474f;
+  --hover: #788394;
+  --danger: #ffa99f;
+  --track: #252a33;
+  --clip: #394552;
+  --selected: #304d70;
+  --playhead: #91c4ff;
+  --muted: #b4bbc7;
+  --accent: #8bbdff;
 }
 * {
   box-sizing: border-box;
@@ -22,7 +33,8 @@ a {
   color: inherit;
 }
 button,
-input {
+input,
+select {
   font: inherit;
 }
 button,
@@ -30,7 +42,7 @@ button,
   display: inline-block;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--control);
   color: inherit;
   padding: 10px 16px;
   text-decoration: none;
@@ -42,18 +54,18 @@ button:disabled {
 }
 button:hover,
 .button:hover {
-  border-color: #555a51;
+  border-color: var(--hover);
 }
 .primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #211711;
+  color: #111b2b;
   font-weight: 700;
 }
 .site-header {
   min-height: 70px;
   padding: 12px max(24px, calc((100vw - 1120px) / 2));
-  background: #fcfbf7;
+  background: var(--panel);
   border-bottom: 1px solid var(--line);
   display: flex;
   justify-content: space-between;
@@ -110,8 +122,8 @@ h1 {
 }
 .filters [aria-current],
 .filters :hover {
-  border-bottom-color: #242922;
-  color: #242922;
+  border-bottom-color: var(--accent);
+  color: var(--text);
 }
 .gallery {
   display: grid;
@@ -122,18 +134,18 @@ h1 {
   max-width: 100%;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #fff;
+  background: var(--control);
   overflow: hidden;
   text-decoration: none;
 }
 .project-card:hover {
-  border-color: #555a51;
+  border-color: var(--hover);
 }
 .project-cover {
   display: grid;
   place-items: center;
   aspect-ratio: 16 / 10;
-  background: #e9e6dd;
+  background: var(--well);
   color: var(--muted);
 }
 .project-cover img {
@@ -167,7 +179,7 @@ h1 {
   padding: 20px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #fcfbf7;
+  background: var(--panel);
 }
 .login {
   width: min(100%, 430px);
@@ -184,13 +196,14 @@ label {
   font-weight: 600;
   min-width: 0;
 }
-input {
+input,
+select {
   width: 100%;
   min-width: 0;
   padding: 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--control);
   color: inherit;
 }
 .editor {
@@ -215,7 +228,7 @@ input {
   text-align: center;
 }
 .preview {
-  background: #152622;
+  background: #101114;
   border-radius: 12px;
   padding: 18px;
   display: grid;
@@ -245,11 +258,11 @@ input {
   width: 100%;
   aspect-ratio: 4 / 3;
   object-fit: contain;
-  background: #efece3;
+  background: var(--well);
   border-radius: 6px;
 }
 [role="alert"] {
-  color: #a22919;
+  color: var(--danger);
 }
 @media (max-width: 680px) {
   .project-layout {
@@ -308,7 +321,7 @@ input {
 .chat-history li {
   display: grid;
   gap: 4px;
-  background: #f0eee6;
+  background: var(--well);
   border-radius: 8px;
   padding: 12px;
   overflow-wrap: anywhere;
@@ -318,7 +331,7 @@ input {
 }
 
 .material-drop {
-  border: 1px dashed #8b9187;
+  border: 1px dashed var(--hover);
   border-radius: 8px;
   padding: 12px;
 }
@@ -340,7 +353,7 @@ input {
   padding: 16px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #fcfbf7;
+  background: var(--panel);
 }
 .material-preview img {
   display: block;
@@ -350,11 +363,11 @@ input {
   margin-top: 12px;
 }
 .material-preview::backdrop {
-  background: #141a16b8;
+  background: #0b0d11bd;
 }
 .danger {
   justify-self: start;
-  color: #a22919;
+  color: var(--danger);
 }
 
 .effect-catalog summary {
@@ -422,7 +435,7 @@ input {
 .timeline-effects {
   position: relative;
   border-radius: 6px;
-  background: #e9ece6;
+  background: var(--track);
 }
 .timeline-track {
   height: 57px;
@@ -436,7 +449,7 @@ input {
   position: absolute;
   height: 100%;
   width: 2px;
-  background: #c1442e;
+  background: var(--playhead);
 }
 .timeline-item {
   position: absolute;
@@ -447,12 +460,12 @@ input {
   white-space: nowrap;
   height: 100%;
   padding: 3px;
-  background: #dbe6dc;
+  background: var(--clip);
   font-size: 12px;
 }
 .timeline-item[aria-pressed="true"] {
-  border-color: #355842;
-  background: #c2d9c5;
+  border-color: var(--accent);
+  background: var(--selected);
   z-index: 1;
 }
 .scene-item img {
@@ -548,8 +561,8 @@ input {
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fcfbf7;
-  box-shadow: 0 8px 24px #191c1b26;
+  background: var(--panel);
+  box-shadow: 0 8px 24px #0b0d1170;
   max-height: 240px;
   overflow: auto;
 }
@@ -572,11 +585,91 @@ input {
 }
 
 .slash-effects button[aria-current="true"] {
-  border-color: #37664e;
-  background: #e1e9e0;
+  border-color: var(--accent);
+  background: var(--selected);
 }
 
 .slash-effects button span {
   color: var(--muted);
   font-size: 13px;
+}
+
+.timeline-block {
+  position: absolute;
+  min-width: 0;
+  height: 100%;
+  touch-action: none;
+}
+.timeline-block.effect-block {
+  height: 26px;
+  min-width: 7px;
+}
+.timeline-block .timeline-item {
+  inset: 0;
+  width: 100%;
+  padding-inline: 8px;
+  cursor: grab;
+}
+.timeline-block[data-selected="true"] {
+  z-index: 1;
+}
+.timeline-handle {
+  position: absolute;
+  z-index: 2;
+  top: 3px;
+  bottom: 3px;
+  width: min(7px, 35%);
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: #b4bbc764;
+  cursor: ew-resize;
+}
+.timeline-handle:hover,
+.timeline-block[data-selected="true"] .timeline-handle {
+  background: var(--accent);
+}
+.timeline-handle.start-handle {
+  left: 0;
+}
+.timeline-handle.end-handle {
+  right: 0;
+}
+.timeline-cursor {
+  z-index: 3;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.project-chat textarea {
+  background: var(--control);
+  color: var(--text);
+}
+.published-player {
+  width: min(100%, 320px);
+  aspect-ratio: 9 / 16;
+  background: #101114;
+}
+.version-panel label,
+.version-panel .timeline-fields {
+  min-width: 0;
+}
+.timeline-fields[aria-label] {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--well);
+}
+.timeline-item small {
+  color: var(--muted);
+}
+.timeline-cursor .timeline-drop {
+  width: 4px;
+  background: var(--text);
+}
+.timeline-block.effect-off {
+  opacity: 0.55;
 }

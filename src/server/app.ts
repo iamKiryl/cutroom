@@ -22,9 +22,11 @@ import {
 import { displayMaterialName, materialUsage } from "./materials.ts";
 import { writeTransaction } from "./transaction.ts";
 import { createVideoChat } from "./video-chat.ts";
+import { createVideoExports } from "./video-exports.ts";
 import {
   expireAttempts,
   readVideoState,
+  restoreVersion,
   saveVideoEdit,
 } from "./video-store.ts";
 
@@ -91,10 +93,12 @@ export function createApp(
   db: DatabaseSync,
   origin: string,
   serveClient = false,
-  videoOptions?: Parameters<typeof createVideoChat>[1],
+  videoOptions?: Parameters<typeof createVideoChat>[1] &
+    Parameters<typeof createVideoExports>[1],
 ) {
   const app = express();
   const submitVideo = createVideoChat(db, videoOptions);
+  const exports = createVideoExports(db, videoOptions);
   app.disable("x-powered-by");
   const cookies = sessionOptions(origin);
   app.use("/api", (req, res, next) => {
@@ -195,6 +199,14 @@ export function createApp(
         .all(),
     );
   });
+  app.get("/api/projects/:id/:file", (req, res) => {
+    const { id, file } = req.params;
+    if (file !== "video.mp4" && file !== "poster.jpg") throw missing();
+    const versionId = exports.published(id);
+    const path = versionId && exports.artifact(id, versionId, file);
+    if (!path) throw missing();
+    res.sendFile(path);
+  });
   app.get("/api/projects/:id", (req, res) => {
     const row = db
       .prepare(`
@@ -203,7 +215,12 @@ export function createApp(
     `)
       .get(req.params.id);
     if (!row) throw missing();
-    res.json(row);
+    res.json({
+      ...row,
+      ...(exports.published(req.params.id)
+        ? { videoUrl: `/api/projects/${req.params.id}/video.mp4` }
+        : {}),
+    });
   });
   app.post("/api/projects", (req, res) => {
     const viewer = requireViewer(req);
@@ -243,12 +260,14 @@ export function createApp(
       preview,
       materials,
       ...videoState,
+      exports: exports.list(id),
+      publishedVersionId: exports.published(id),
     });
   });
   app.post("/api/workspace/:id/chat", (req, res) => {
     const projectId = req.params.id;
     const authorize = () => requireEditor(req, projectId);
-    if (authorize().preview)
+    if (authorize().preview === "audio-player")
       throw new HttpError(409, "Создайте черновик, чтобы сгенерировать ролик.");
     const result = submitVideo(projectId, req.body, authorize);
     res.status(result.status).json(result.body);
@@ -257,6 +276,30 @@ export function createApp(
     const { id } = requireEditor(req, req.params.id);
     const result = saveVideoEdit(db, id, req.body);
     res.status(result.status).json(result.body);
+  });
+  app.post("/api/workspace/:id/versions/:version/restore", (req, res) => {
+    const { id } = requireEditor(req, req.params.id);
+    const version = restoreVersion(db, id, req.params.version);
+    if (!version) throw new HttpError(404, "Версия не найдена.");
+    res.status(201).json(version);
+  });
+  app.post("/api/workspace/:id/versions/:version/export", (req, res) => {
+    const { id } = requireEditor(req, req.params.id);
+    const asset = exports.start(id, req.params.version);
+    if (!asset) throw new HttpError(404, "Версия не найдена.");
+    res.status(asset.status === "pending" ? 202 : 200).json(asset);
+  });
+  app.get("/api/workspace/:id/versions/:version/video.mp4", (req, res) => {
+    const { id } = requireEditor(req, req.params.id);
+    const path = exports.artifact(id, req.params.version, "video.mp4");
+    if (!path) throw new HttpError(404, "Экспорт ещё не готов.");
+    res.download(path, "cutroom.mp4");
+  });
+  app.post("/api/workspace/:id/versions/:version/publish", (req, res) => {
+    const { id, title, author } = requireEditor(req, req.params.id);
+    if (!exports.publish(id, req.params.version, title, author))
+      throw new HttpError(409, "Сначала экспортируйте выбранную версию.");
+    res.status(204).end();
   });
   app.patch("/api/workspace/:id", (req, res) => {
     const { id } = requireEditor(req, req.params.id);
@@ -311,9 +354,9 @@ export function createApp(
   });
   app.delete("/api/workspace/:id", (req, res) => {
     const { id, preview } = requireEditor(req, req.params.id);
-    if (preview)
+    if (preview === "audio-player")
       throw new HttpError(409, "Опубликованное демо защищено от удаления.");
-    writeTransaction(db, () => {
+    const jobs = writeTransaction(db, () => {
       expireAttempts(db, id);
       if (
         db
@@ -326,10 +369,19 @@ export function createApp(
           409,
           "Дождитесь завершения генерации перед удалением проекта.",
         );
+      if (exports.list(id).some(({ status }) => status === "pending"))
+        throw new HttpError(
+          409,
+          "Дождитесь завершения экспорта перед удалением проекта.",
+        );
+      const jobs = exports.jobs(id);
+      db.prepare("DELETE FROM publications WHERE project_id = ?").run(id);
       db.prepare("DELETE FROM video_attempts WHERE project_id = ?").run(id);
       db.prepare("DELETE FROM materials WHERE project_id = ?").run(id);
       db.prepare("DELETE FROM projects WHERE id = ?").run(id);
+      return jobs;
     });
+    exports.removeFiles(jobs);
     res.status(204).end();
   });
   app.get("/api/workspace/:id/materials/:material", (req, res) => {
@@ -356,13 +408,18 @@ export function createApp(
     );
   }
 
-  const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
+  const handleError: ErrorRequestHandler = (error, _req, res, next) => {
+    if (res.headersSent) return next(error);
     if (error instanceof HttpError) {
       res.status(error.status).json({ error: error.message });
     } else if (error instanceof multer.MulterError) {
       res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({
         error: "Загрузите до двух изображений за раз, до 10 МБ каждое.",
       });
+    } else if (error.status === 416) {
+      res.status(416).end();
+    } else if (error.status === 404) {
+      res.status(404).json({ error: "Файл не найден." });
     } else if (error.status === 400 || error.status === 413) {
       res.status(error.status).json({ error: "Некорректный запрос." });
     } else {

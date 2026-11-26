@@ -1,16 +1,19 @@
+import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { VideoAttempt } from "../projects/types.ts";
-import {
-  type ProjectVideo,
-  planIssue,
-  type VideoPlan,
-} from "../video/project-plan.ts";
+import { type ProjectVideo, planIssue } from "../video/project-plan.ts";
 import { editablePlanSchema } from "../video/project-schema.ts";
 import { writeTransaction } from "./transaction.ts";
+import {
+  createVersionTables,
+  insertVersion,
+  readVersion,
+  versionHistory,
+} from "./versions.ts";
 
 export function createVideoTables(db: DatabaseSync) {
-  writeTransaction(db, () =>
+  writeTransaction(db, () => {
     db.exec(`
     CREATE TABLE IF NOT EXISTS video_attempts (
       project_id TEXT NOT NULL REFERENCES projects(id),
@@ -35,8 +38,30 @@ export function createVideoTables(db: DatabaseSync) {
       PRIMARY KEY (project_id, submission_id),
       FOREIGN KEY (project_id, submission_id) REFERENCES video_attempts(project_id, submission_id) ON DELETE CASCADE
     );
-  `),
-  );
+  `);
+    const columns = db.prepare("PRAGMA table_info(video_attempts)").all();
+    if (!columns.some(({ name }) => name === "request_base"))
+      db.exec("ALTER TABLE video_attempts ADD COLUMN request_base TEXT");
+    createVersionTables(db);
+  });
+}
+
+// NULL denotes an older attempt whose request mode was not saved. An empty
+// value denotes a known request to generate from its recorded images.
+const attemptColumns = `submission_id AS submissionId, brief, material_ids AS materialIds,
+  status, error, NULLIF(request_base, '') AS baseVersionId,
+  request_base IS NOT NULL AS canRetry`;
+type AttemptRow = Omit<VideoAttempt, "materialIds" | "canRetry"> & {
+  materialIds: string;
+  canRetry: number;
+};
+
+function viewAttempt(row: AttemptRow): VideoAttempt {
+  return {
+    ...row,
+    materialIds: JSON.parse(row.materialIds) as [string, string],
+    canRetry: Boolean(row.canRetry),
+  };
 }
 
 export function readAttempt(
@@ -46,18 +71,11 @@ export function readAttempt(
 ) {
   const row = db
     .prepare(`
-    SELECT submission_id AS submissionId, brief, material_ids AS materialIds, status, error
+    SELECT ${attemptColumns}
     FROM video_attempts WHERE project_id = ? AND submission_id = ?
   `)
-    .get(projectId, submissionId) as
-    | (Omit<VideoAttempt, "materialIds"> & { materialIds: string })
-    | undefined;
-  return (
-    row && {
-      ...row,
-      materialIds: JSON.parse(row.materialIds) as [string, string],
-    }
-  );
+    .get(projectId, submissionId) as AttemptRow | undefined;
+  return row && viewAttempt(row);
 }
 
 export function expireAttempts(db: DatabaseSync, projectId: string) {
@@ -71,41 +89,23 @@ export function readVideoState(db: DatabaseSync, projectId: string) {
   expireAttempts(db, projectId);
   const attempts = db
     .prepare(`
-    SELECT submission_id AS submissionId, brief, material_ids AS materialIds, status, error
+    SELECT ${attemptColumns}
     FROM video_attempts WHERE project_id = ? ORDER BY rowid
   `)
-    .all(projectId) as (Omit<VideoAttempt, "materialIds"> & {
-    materialIds: string;
-  })[];
-  const saved = currentVideo(db, projectId);
+    .all(projectId) as AttemptRow[];
+  const versions = versionHistory(db, projectId);
+  const saved = versions[0];
   return {
-    attempts: attempts.map((row) => ({
-      ...row,
-      materialIds: JSON.parse(row.materialIds) as [string, string],
-    })),
+    attempts: attempts.map(viewAttempt),
+    versions,
     video: saved
       ? ({
           id: saved.id,
           revision: saved.revision,
-          plan: JSON.parse(saved.plan) as VideoPlan,
+          plan: saved.plan,
         } satisfies ProjectVideo)
       : null,
   };
-}
-
-function currentVideo(db: DatabaseSync, projectId: string) {
-  return db
-    .prepare(`
-    SELECT a.submission_id AS id, COALESCE(e.plan, a.plan) AS plan,
-           COALESCE(e.revision, 0) AS revision, a.material_ids AS materialIds
-    FROM video_attempts a
-    LEFT JOIN video_edits e ON (e.project_id, e.submission_id) = (a.project_id, a.submission_id)
-    WHERE a.project_id = ? AND a.status = 'succeeded'
-    ORDER BY a.rowid DESC LIMIT 1
-  `)
-    .get(projectId) as
-    | { id: string; plan: string; revision: number; materialIds: string }
-    | undefined;
 }
 
 const videoEdit = z.strictObject({
@@ -124,7 +124,7 @@ export function saveVideoEdit(
     return { status: 400, body: { error: "Некорректный монтажный план." } };
   const { videoId, revision, plan } = parsed.data;
   return writeTransaction(db, () => {
-    const saved = currentVideo(db, projectId);
+    const saved = readVersion(db, projectId);
     if (!saved || saved.id !== videoId || saved.revision !== revision)
       return {
         status: 409,
@@ -132,13 +132,32 @@ export function saveVideoEdit(
           error: "Ролик изменился. Обновите страницу перед сохранением.",
         },
       };
-    const issue = planIssue(plan, JSON.parse(saved.materialIds) as string[]);
+    const issue = planIssue(plan, saved.materialIds);
     if (issue) return { status: 400, body: { error: issue } };
-    db.prepare(`
-      INSERT INTO video_edits(project_id, submission_id, revision, plan) VALUES (?, ?, ?, ?)
-      ON CONFLICT(project_id, submission_id) DO UPDATE SET revision = excluded.revision, plan = excluded.plan
-    `).run(projectId, videoId, revision + 1, JSON.stringify(plan));
-    const result: ProjectVideo = { id: videoId, revision: revision + 1, plan };
+    const result = insertVersion(db, projectId, {
+      ...saved,
+      id: randomUUID(),
+      parentId: saved.id,
+      revision: revision + 1,
+      source: "edit",
+      plan,
+    });
     return { status: 200, body: result };
+  });
+}
+
+export function restoreVersion(
+  db: DatabaseSync,
+  projectId: string,
+  versionId: string,
+) {
+  const base = readVersion(db, projectId, versionId);
+  if (!base) return;
+  return insertVersion(db, projectId, {
+    ...base,
+    id: randomUUID(),
+    parentId: base.id,
+    revision: base.revision + 1,
+    source: "restored",
   });
 }

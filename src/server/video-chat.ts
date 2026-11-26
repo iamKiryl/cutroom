@@ -8,15 +8,20 @@ import {
   type VideoPlanner,
 } from "./gemini.ts";
 import { writeTransaction } from "./transaction.ts";
+import { readVersion } from "./versions.ts";
 import { expireAttempts, readAttempt } from "./video-store.ts";
 
-const submission = z.strictObject({
+const requestFields = {
   brief: z.string().trim().min(1).max(2000),
-  materialIds: z
-    .tuple([z.uuid(), z.uuid()])
-    .refine(([first, second]) => first !== second),
   submissionId: z.uuid(),
-});
+};
+const submission = z.union([
+  z.strictObject({
+    ...requestFields,
+    materialIds: z.tuple([z.uuid(), z.uuid()]).refine(([a, b]) => a !== b),
+  }),
+  z.strictObject({ ...requestFields, baseVersionId: z.uuid() }),
+]);
 
 export function createVideoChat(
   db: DatabaseSync,
@@ -38,7 +43,8 @@ export function createVideoChat(
             "Введите бриф до 2000 символов и выберите два разных изображения.",
         },
       };
-    const { brief, materialIds, submissionId } = parsed.data;
+    const { brief, submissionId } = parsed.data;
+    const input = parsed.data;
     const selectImage = db.prepare(
       "SELECT id, bytes FROM materials WHERE project_id = ? AND id = ?",
     );
@@ -59,6 +65,14 @@ export function createVideoChat(
           status: 409,
           body: { error: "Дождитесь завершения текущей генерации." },
         };
+      const base =
+        "baseVersionId" in input
+          ? readVersion(db, projectId, input.baseVersionId)
+          : undefined;
+      const materialIds =
+        "materialIds" in input ? input.materialIds : base?.materialIds;
+      if (!materialIds)
+        return { status: 404, body: { error: "Версия не найдена." } };
       const images: SourceImage[] = [];
       for (const id of materialIds) {
         const image = selectImage.get(projectId, id) as SourceImage | undefined;
@@ -70,14 +84,15 @@ export function createVideoChat(
         images.push(image);
       }
       db.prepare(`
-          INSERT INTO video_attempts(project_id, submission_id, brief, material_ids, status, deadline)
-          VALUES (?, ?, ?, ?, 'pending', ?)
+          INSERT INTO video_attempts(project_id, submission_id, brief, material_ids, status, deadline, request_base)
+          VALUES (?, ?, ?, ?, 'pending', ?, ?)
         `).run(
         projectId,
         submissionId,
         brief,
         JSON.stringify(materialIds),
         deadline,
+        base?.id ?? "",
       );
       return {
         status: 202,
@@ -85,10 +100,13 @@ export function createVideoChat(
           brief,
           materialIds,
           submissionId,
+          baseVersionId: base?.id ?? null,
+          canRetry: true,
           status: "pending",
           error: null,
         } as const,
         images,
+        base,
       };
     });
 
@@ -106,9 +124,10 @@ export function createVideoChat(
             brief,
             reserved.images,
             controller.signal,
+            reserved.base?.plan,
           );
           await callCreateVideo(
-            { db, projectId, attempt, authorize },
+            { db, projectId, attempt, authorize, base: reserved.base },
             proposal,
           );
         } catch (error) {

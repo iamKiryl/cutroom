@@ -133,7 +133,7 @@ function ImageScene({
   );
 }
 
-function ProjectComposition({ plan, urls, target }: Props) {
+export function ProjectComposition({ plan, urls, target }: Props) {
   let start = 0;
   return (
     <Series>

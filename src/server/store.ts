@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { createExportTables } from "./video-exports.ts";
 import { createVideoTables } from "./video-store.ts";
 
 export function openStore(path: string) {
@@ -41,5 +42,6 @@ export function openStore(path: string) {
     );
   `);
   createVideoTables(db);
+  createExportTables(db);
   return db;
 }
