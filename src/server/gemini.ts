@@ -3,6 +3,7 @@ import sharp from "sharp";
 import { z } from "zod";
 import { effectCatalog } from "../video/project-effects.ts";
 import {
+  type Action,
   editPlan,
   planDuration,
   type VideoPlan,
@@ -43,6 +44,7 @@ const revisionSchema = editablePlanSchema.extend({
       actions: z.array(
         editablePlanSchema.shape.scenes.element.shape.actions.element.extend({
           cursorColor: z.string().nullable(),
+          ref: z.number().int().nonnegative().nullable().optional(),
         }),
       ),
     }),
@@ -63,6 +65,7 @@ function geminiSchema(
       delete jsonSchema.maximum;
       delete jsonSchema.minLength;
       delete jsonSchema.maxLength;
+      if (jsonSchema.properties) delete jsonSchema.properties.typingStyle;
       if (schema === editablePlanSchema && jsonSchema.properties)
         delete jsonSchema.properties.cursorColor;
     },
@@ -85,10 +88,23 @@ export function createGeminiPlanner({
       throw new GenerationError("Настройте GEMINI_API_KEY на сервере Cutroom.");
     if (!/^[a-z0-9][a-z0-9.-]*$/i.test(model))
       throw new GenerationError("Проверьте настройку GEMINI_MODEL.");
+    const sources: { materialId: string; action: Action }[] = [];
+    const compact = base && {
+      scenes: editPlan(base).scenes.map((scene) => ({
+        ...scene,
+        actions: scene.actions.map((original) => {
+          const { typingStyle: _local, ...action } = original;
+          if (action.kind !== "type_text") return action;
+          const ref = sources.length;
+          sources.push({ materialId: scene.materialId, action: original });
+          return { ...action, ref };
+        }),
+      })),
+    };
     const parts = base
       ? [
           {
-            text: `Выбранный монтажный план: ${JSON.stringify(editPlan(base))}`,
+            text: `Выбранный монтажный план: ${JSON.stringify(compact)}`,
           },
           { text: brief },
         ]
@@ -139,7 +155,7 @@ export function createGeminiPlanner({
                 "Для move_cursor передай path из 2–8 точек (x и y в долях изображения), включая старт и финиш. area должна быть null. У других эффектов path пропускай.",
                 "Для reveal укажи область существующих элементов и их количество в count от 2 до 24. Проявление выполняется последовательно сверху вниз; не придумывай элементы, которых нет.",
                 base
-                  ? "Сохрани все настройки эффектов, которых не касается бриф, включая enabled и cursorColor. Если бриф только переставляет сцены, перенеси действия целиком вместе со сценой. Для каждого действия верни cursorColor. Передавай цвет в формате #RRGGBB. Скопируй исходный цвет без изменений, если бриф его не меняет. Используй null, если у действия нет цвета или пользователь явно попросил сбросить цвет. Отключённые эффекты могут содержать незаполненные параметры."
+                  ? "Сохрани ref у существующих действий type_text. Для нового type_text передай ref: null. Для других типов пропусти ref. Сохрани все настройки эффектов, которых не касается бриф, включая enabled и cursorColor. Если бриф только переставляет сцены, перенеси действия целиком вместе со сценой. Для каждого действия верни cursorColor. Передавай цвет в формате #RRGGBB. Скопируй исходный цвет без изменений, если бриф его не меняет. Используй null, если у действия нет цвета или пользователь явно попросил сбросить цвет. Отключённые эффекты могут содержать незаполненные параметры."
                   : "Для всех действий укажи enabled: true.",
                 "text и count должны быть null, когда не нужны. area может быть null для move_cursor, fade_in и zoom без конкретной цели.",
                 "Не подменяй печать, клик или проявление одной рамкой. Не добавляй рамку или затемнение без необходимости.",
@@ -215,8 +231,30 @@ export function createGeminiPlanner({
       return {
         scenes: revision.data.scenes.map((scene) => ({
           ...scene,
-          actions: scene.actions.map(({ cursorColor, ...action }) =>
-            cursorColor === null ? action : { ...action, cursorColor },
+          actions: scene.actions.map(
+            ({ cursorColor, ref, typingStyle: _ignored, ...action }) => {
+              if (action.kind === "type_text" && ref === undefined)
+                throw new Error("Missing typing reference");
+              const source = ref == null ? undefined : sources[ref];
+              if (
+                ref != null &&
+                (!source ||
+                  action.kind !== "type_text" ||
+                  source.materialId !== scene.materialId)
+              )
+                throw new Error("Invalid source action");
+              const style =
+                action.kind === "type_text"
+                  ? source
+                    ? source.action.typingStyle
+                    : {}
+                  : undefined;
+              return {
+                ...action,
+                ...(cursorColor === null ? {} : { cursorColor }),
+                ...(style ? { typingStyle: style } : {}),
+              };
+            },
           ),
         })),
       };

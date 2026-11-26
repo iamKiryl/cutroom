@@ -27,6 +27,7 @@ import {
 } from "../video/project-plan";
 import { api, errorMessage, json } from "./api";
 import { TimelineBlock } from "./TimelineBlock";
+import { TypingInspector } from "./TypingInspector";
 import {
   changeTimeline,
   type DragMode,
@@ -285,7 +286,15 @@ export default function ProjectTimeline({
     scene: 0,
     effect: null,
   });
-  const [targeting, setTargeting] = useState(false);
+  const [targeting, setTargeting] = useState<boolean | "sample">(false);
+  useEffect(() => {
+    if (!targeting) return;
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setTargeting(false);
+    };
+    window.addEventListener("keydown", cancel);
+    return () => window.removeEventListener("keydown", cancel);
+  }, [targeting]);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const [message, setMessage] = useState("");
@@ -491,6 +500,7 @@ export default function ProjectTimeline({
       ),
       enabled: true,
       area,
+      ...(kind === "type_text" ? { typingStyle: {} } : {}),
       text: kind === "type_text" ? "Текст" : null,
       count: kind === "reveal" ? 4 : null,
       ...(kind === "move_cursor" ? { path: [] } : {}),
@@ -526,21 +536,38 @@ export default function ProjectTimeline({
   const isRoute = action?.kind === "move_cursor";
   let target: Target | undefined;
   if (targeting && action) {
-    target = isRoute
-      ? {
-          scene: selection.scene,
-          mode: "path",
-          points: path,
-          color: action.cursorColor ?? defaultCursorColor,
-          add: addWaypoint,
-          move: (index, point) =>
-            updateEffect({
-              path: path.map((item, position) =>
-                position === index ? point : item,
-              ),
-            }),
-        }
-      : { scene: selection.scene, mode: "area", action, apply: applyTarget };
+    target =
+      targeting === "sample"
+        ? {
+            scene: selection.scene,
+            mode: "sample",
+            apply: (background) => {
+              updateEffect({
+                typingStyle: { ...action.typingStyle, background },
+              });
+              setTargeting(false);
+            },
+          }
+        : isRoute
+          ? {
+              scene: selection.scene,
+              mode: "path",
+              points: path,
+              color: action.cursorColor ?? defaultCursorColor,
+              add: addWaypoint,
+              move: (index, point) =>
+                updateEffect({
+                  path: path.map((item, position) =>
+                    position === index ? point : item,
+                  ),
+                }),
+            }
+          : {
+              scene: selection.scene,
+              mode: "area",
+              action,
+              apply: applyTarget,
+            };
   }
 
   if (readOnly)
@@ -722,6 +749,16 @@ export default function ProjectTimeline({
                   />
                 </label>
               )}
+              {action.kind === "type_text" && (
+                <TypingInspector
+                  action={action}
+                  update={(typingStyle) => updateEffect({ typingStyle })}
+                  sample={() => {
+                    select(selection);
+                    setTargeting("sample");
+                  }}
+                />
+              )}
               <div className="timeline-fields">
                 <button
                   type="button"
@@ -864,7 +901,12 @@ export default function ProjectTimeline({
                   </div>
                 </>
               )}
-              {targeting && !isRoute && (
+              {targeting === "sample" && (
+                <p role="status">
+                  Выберите цвет на изображении. Esc отменяет выбор.
+                </p>
+              )}
+              {targeting === true && !isRoute && (
                 <p role="status">
                   {action.kind === "click"
                     ? "Нажмите в нужном месте изображения."

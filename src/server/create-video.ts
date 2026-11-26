@@ -57,6 +57,14 @@ export async function callCreateVideo(
       };
     }
 
+    if (!base) {
+      for (const scene of plan.scenes) {
+        if ("actions" in scene)
+          for (const action of scene.actions) {
+            if (action.kind === "type_text") action.typingStyle = {};
+          }
+      }
+    }
     const saved = writeTransaction(db, () => {
       const result = db
         .prepare(`
