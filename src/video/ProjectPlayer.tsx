@@ -1,6 +1,12 @@
 import { Player, type PlayerRef } from "@remotion/player";
-import { type Ref, useMemo, useState } from "react";
-import { AbsoluteFill, Img, Series, useCurrentFrame } from "remotion";
+import { type Ref, useEffect, useMemo, useState } from "react";
+import {
+  AbsoluteFill,
+  Img,
+  Series,
+  useCurrentFrame,
+  useDelayRender,
+} from "remotion";
 import type { Material } from "../projects/types";
 import {
   type Action,
@@ -20,8 +26,10 @@ import {
   SceneEffect,
   TargetPicker,
 } from "./SceneEffects";
+import { fieldColor, imageSampler, typingFonts } from "./typing-style";
 
 export type Target = { scene: number } & (
+  | { mode: "sample"; apply: (color: string) => void }
   | { mode: "area"; action: Action; apply: (area: Area) => void }
   | {
       mode: "path";
@@ -48,6 +56,22 @@ function ImageScene({
 }) {
   const frame = useCurrentFrame();
   const [size, setSize] = useState<{ width: number; height: number }>();
+  const [source, setSource] = useState<HTMLImageElement>();
+  const needsSampler =
+    target?.mode === "sample" || scene.actions.some((a) => a.typingStyle);
+  const sample = useMemo(
+    () => (source && needsSampler ? imageSampler(source) : undefined),
+    [source, needsSampler],
+  );
+  const colors = useMemo(
+    () =>
+      scene.actions.map((a) =>
+        sample && a.typingStyle && a.area
+          ? fieldColor(a.area, sample)
+          : undefined,
+      ),
+    [sample, scene.actions],
+  );
   const scale = size
     ? Math.min(
         projectVideo.width / size.width,
@@ -89,12 +113,13 @@ function ImageScene({
       >
         <Img
           src={url}
-          onLoad={(event) =>
+          onLoad={(event) => {
+            setSource(event.currentTarget);
             setSize({
               width: event.currentTarget.naturalWidth,
               height: event.currentTarget.naturalHeight,
-            })
-          }
+            });
+          }}
           style={{
             width: "100%",
             height: "100%",
@@ -104,16 +129,39 @@ function ImageScene({
         />
         {size &&
           !target &&
-          sceneActions(scene).map(({ effect, key }) => (
+          sceneActions(scene).map(({ effect, key }, index) => (
             <SceneEffect
               key={key}
               action={effect}
+              sampled={colors[index]}
               actions={scene.actions}
               frame={frame}
               imageHeight={imageHeight}
               imageWidth={imageWidth}
             />
           ))}
+        {size && sample && target?.mode === "sample" && (
+          <button
+            type="button"
+            aria-label="Выбрать пиксель исходного изображения"
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: "transparent",
+              border: 0,
+              cursor: "crosshair",
+            }}
+            onClick={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              target.apply(
+                sample(
+                  (event.clientX - rect.left) / rect.width,
+                  (event.clientY - rect.top) / rect.height,
+                ),
+              );
+            }}
+          />
+        )}
         {size && target?.mode === "area" && (
           <TargetPicker action={target.action} apply={target.apply} />
         )}
@@ -134,6 +182,45 @@ function ImageScene({
 }
 
 export function ProjectComposition({ plan, urls, target }: Props) {
+  const { delayRender, continueRender, cancelRender } = useDelayRender();
+  const families = [
+    ...new Set(
+      plan.scenes.flatMap((scene) =>
+        scene.actions.flatMap((action) =>
+          action.enabled && action.typingStyle
+            ? [typingFonts[action.typingStyle.font ?? "sans"]]
+            : [],
+        ),
+      ),
+    ),
+  ]
+    .sort()
+    .join(",");
+  useEffect(() => {
+    if (!families) return;
+    const handle = delayRender("Шрифты печати");
+    let active = true;
+    Promise.all(
+      families
+        .split(",")
+        .map((family) => document.fonts.load(`400 16px "${family}"`, "AaЯя")),
+    )
+      .then(() => {
+        if (active) {
+          active = false;
+          continueRender(handle);
+        }
+      })
+      .catch((error) => {
+        if (active) cancelRender(error);
+      });
+    return () => {
+      if (active) {
+        active = false;
+        continueRender(handle);
+      }
+    };
+  }, [families, delayRender, continueRender, cancelRender]);
   let start = 0;
   return (
     <Series>

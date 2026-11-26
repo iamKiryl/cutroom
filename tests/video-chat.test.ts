@@ -285,7 +285,14 @@ test("two concurrent submissions call Gemini once and persist one video through 
   assert.deepEqual(state.video, {
     id: input.submissionId,
     revision: 0,
-    plan: proposal,
+    plan: {
+      scenes: proposal.scenes.map((scene) => ({
+        ...scene,
+        actions: scene.actions.map((a) =>
+          a.kind === "type_text" ? { ...a, typingStyle: {} } : a,
+        ),
+      })),
+    },
   });
   assert.equal(state.attempts.length, 1);
   assert.equal((await (await f.submit(input)).json()).status, "succeeded");
@@ -485,7 +492,7 @@ test("a hand edit saves independently of the generated plan and rejects stale or
   const state = await f.completed();
   assert.ok(state.video);
   assert.equal(state.video.revision, 0);
-  const draft = editPlan(state.video.plan);
+  const draft = editPlan(structuredClone(state.video.plan));
   assert.equal(planDuration(draft), 300);
   const path = "/workspace/project/video";
   const payload = { videoId: first.submissionId, revision: 0, plan: draft };
@@ -506,10 +513,7 @@ test("a hand edit saves independently of the generated plan and rejects stale or
   const original = f.db
     .prepare("SELECT plan FROM video_attempts WHERE submission_id = ?")
     .get(first.submissionId);
-  assert.deepEqual(
-    JSON.parse(String(original?.plan)),
-    timedPlan(f.materialIds),
-  );
+  assert.deepEqual(JSON.parse(String(original?.plan)), state.video.plan);
   assert.equal(
     (await f.request("/workspace/project", f.admin, undefined, "DELETE"))
       .status,
@@ -945,10 +949,19 @@ test("a Gemini 503 retries within the same submission and preserves the revision
           /Сохрани все настройки эффектов/u,
         );
         assert.ok(actions.required.includes("cursorColor"));
+        assert.equal(actions.properties.typingStyle, undefined);
+        assert.doesNotMatch(
+          JSON.stringify(body),
+          /typingStyle|#173456|#dfac12/,
+        );
         const original: EditablePlan = JSON.parse(
           body.contents[0].parts[0].text.slice(
             "Выбранный монтажный план: ".length,
           ),
+        );
+        assert.ok(
+          Buffer.byteLength(JSON.stringify(original)) <
+            Buffer.byteLength(JSON.stringify(base)),
         );
         if (modelCalls === 2)
           return new Response("Temporarily unavailable", {
@@ -974,6 +987,12 @@ test("a Gemini 503 retries within the same submission and preserves the revision
   const first = base.scenes[0];
   first.actions[0] = {
     ...first.actions[0],
+    typingStyle: {
+      font: "mono",
+      scale: 145,
+      background: "#173456",
+      foreground: "#dfac12",
+    },
     enabled: false,
     area: null,
     text: null,

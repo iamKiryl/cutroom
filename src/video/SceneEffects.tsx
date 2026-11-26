@@ -1,9 +1,16 @@
+import "@fontsource/noto-serif/cyrillic-400.css";
+import "@fontsource/noto-serif/latin-400.css";
+import "@fontsource/roboto-mono/cyrillic-400.css";
+import "@fontsource/roboto-mono/latin-400.css";
+import "@fontsource/roboto/cyrillic-400.css";
+import "@fontsource/roboto/latin-400.css";
 import type { CSSProperties, PointerEvent } from "react";
 import { useRef, useState } from "react";
 import { AbsoluteFill, interpolate } from "remotion";
 import { cursorLeadIn, cursorPosition } from "./cursor-path";
 import { cursorPointLimit, defaultCursorColor } from "./project-effects";
 import type { Action, Area, CursorPoint } from "./project-plan";
+import { textContrast, typingFonts } from "./typing-style";
 
 export const isActive = (action: Action, frame: number) =>
   action.enabled && frame >= action.startFrame && frame < action.endFrame;
@@ -36,12 +43,14 @@ export function SceneEffect({
   frame,
   imageHeight,
   imageWidth,
+  sampled,
 }: {
   action: Action;
   actions: readonly Action[];
   frame: number;
   imageHeight: number;
   imageWidth: number;
+  sampled?: string;
 }) {
   const { kind, area, startFrame, enabled } = action;
   if (!enabled || frame < startFrame || kind === "zoom" || kind === "fade_in")
@@ -89,6 +98,10 @@ export function SceneEffect({
     );
   }
   if (kind === "type_text") {
+    const appearance = action.typingStyle;
+    const background = appearance?.background ?? sampled ?? "#f8faf9";
+    const contrastBase =
+      background === "transparent" ? (sampled ?? "#f8faf9") : background;
     const letters = Array.from(action.text ?? "");
     const text = letters.slice(0, Math.floor(letters.length * amount)).join("");
     return (
@@ -97,11 +110,20 @@ export function SceneEffect({
         style={{
           ...style,
           overflow: "hidden",
-          background: "#f8faf9",
-          color: "#202824",
+          background,
+          boxSizing: appearance ? "border-box" : undefined,
+          color: appearance
+            ? (appearance.foreground ?? textContrast(contrastBase))
+            : "#202824",
+          fontFamily: appearance
+            ? typingFonts[appearance.font ?? "sans"]
+            : undefined,
+          fontWeight: appearance ? 400 : undefined,
           padding: "0.12em 0.20em",
           borderRadius: 6,
-          fontSize: Math.max(12, imageHeight * area.height * 0.34),
+          fontSize:
+            Math.max(12, imageHeight * area.height * 0.34) *
+            ((appearance?.scale ?? 100) / 100),
           lineHeight: 1.15,
           whiteSpace: "pre-wrap",
           overflowWrap: "anywhere",

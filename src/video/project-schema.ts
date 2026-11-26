@@ -24,6 +24,19 @@ const action = z.strictObject({
   text: z.string().trim().min(1).max(160).nullable(),
   count: z.number().int().min(2).max(24).nullable(),
   enabled: z.boolean(),
+  typingStyle: z
+    .strictObject({
+      background: z
+        .union([z.literal("transparent"), z.string().regex(/^#[0-9a-f]{6}$/i)])
+        .optional(),
+      foreground: z
+        .string()
+        .regex(/^#[0-9a-f]{6}$/i)
+        .optional(),
+      font: z.enum(["sans", "serif", "mono"]).optional(),
+      scale: z.number().int().min(50).max(200).optional(),
+    })
+    .optional(),
   cursorColor: z
     .string()
     .regex(/^#[0-9a-f]{6}$/i)
