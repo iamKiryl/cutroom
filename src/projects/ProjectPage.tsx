@@ -10,6 +10,7 @@ import {
 import { ApiError, api, errorMessage, json, useResource } from "./api";
 import { ProjectChat } from "./ProjectChat";
 import { ProjectMaterials } from "./ProjectMaterials";
+import { ProjectVersions } from "./ProjectVersions";
 import type { PublishedProject, Viewer, Workspace } from "./types";
 
 const DemoPlayer = lazy(() => import("../video/DemoPlayer"));
@@ -80,11 +81,15 @@ function ProjectEditor({
           Сохранить название
         </button>
       </form>
-      {!project.preview && (
+      {project.preview !== "audio-player" && (
         <button
           className="danger"
           type="button"
-          disabled={busy || project.attempts.at(-1)?.status === "pending"}
+          disabled={
+            busy ||
+            project.attempts.at(-1)?.status === "pending" ||
+            project.exports.some(({ status }) => status === "pending")
+          }
           onClick={deleteProject}
         >
           Удалить проект
@@ -103,6 +108,10 @@ export function ProjectPage({
   id: string;
   viewer: Viewer | null;
 }) {
+  const revisionRequest = useRef<{ submissionId: string; baseId: string }>(
+    null,
+  );
+  const [selectedVersion, setSelectedVersion] = useState<string | null>(null);
   const [hasUnsavedEdit, setHasUnsavedEdit] = useState(false);
   const [updated, setUpdated] = useState<Workspace>();
   const [shareStatus, setShareStatus] = useState("");
@@ -127,6 +136,12 @@ export function ProjectPage({
   const { data, error } = useResource(load);
   const project = updated ?? data;
   const editing = project && "materials" in project ? project : null;
+  const version =
+    editing?.versions.find(({ id }) => id === selectedVersion) ??
+    editing?.versions[0];
+  const demo = project?.preview === "audio-player";
+  const publicVideo =
+    project && "videoUrl" in project ? project.videoUrl : undefined;
   const shareUrl = new URL(`/projects/${id}`, location.origin).href;
 
   const refreshOrder = useRef(0);
@@ -140,10 +155,25 @@ export function ProjectPage({
     [id],
   );
   const pending = editing?.attempts.at(-1)?.status === "pending";
+  const exporting = editing?.exports.some(({ status }) => status === "pending");
+  const working = pending || exporting;
   const [pollError, setPollError] = useState("");
 
   useEffect(() => {
-    if (!pending) return;
+    const request = revisionRequest.current;
+    if (!request) return;
+    const result = editing?.attempts.find(
+      ({ submissionId }) => submissionId === request.submissionId,
+    );
+    if (result?.status === "succeeded")
+      setSelectedVersion((selected) =>
+        selected === request.baseId ? null : selected,
+      );
+    if (result && result.status !== "pending") revisionRequest.current = null;
+  }, [editing?.attempts]);
+
+  useEffect(() => {
+    if (!working) return;
     const controller = new AbortController();
     const timer = window.setInterval(async () => {
       try {
@@ -166,7 +196,7 @@ export function ProjectPage({
       window.clearInterval(timer);
       controller.abort();
     };
-  }, [pending, refresh]);
+  }, [working, refresh]);
 
   async function copy() {
     try {
@@ -209,20 +239,34 @@ export function ProjectPage({
             </label>
           )}
           <div className={editing ? "project-layout" : undefined}>
-            {project.preview ? (
+            {demo ? (
               <Suspense fallback={<p role="status">Загрузка видео…</p>}>
                 <DemoPlayer />
               </Suspense>
-            ) : editing?.video ? (
+            ) : editing && version ? (
               <Suspense fallback={<p role="status">Загрузка видео…</p>}>
                 <ProjectTimeline
-                  key={editing.video.id}
+                  key={version.id}
                   projectId={editing.id}
-                  video={editing.video}
+                  video={version}
                   materials={editing.materials}
                   onDirty={setHasUnsavedEdit}
+                  onSaved={refresh}
+                  readOnly={version.id !== editing.video?.id || !!pending}
                 />
               </Suspense>
+            ) : publicVideo ? (
+              <div className="preview">
+                {/* Generated videos are silent. */}
+                {/* biome-ignore lint/a11y/useMediaCaption: Silent composition without dialogue. */}
+                <video
+                  className="published-player"
+                  controls
+                  playsInline
+                  poster={project.coverUrl ?? undefined}
+                  src={publicVideo}
+                />
+              </div>
             ) : (
               <section className="panel empty-preview">
                 <h2>Видео ещё не создано</h2>
@@ -230,16 +274,30 @@ export function ProjectPage({
             )}
             {editing && (
               <div className="project-tools">
+                {version && !demo && (
+                  <ProjectVersions
+                    project={editing}
+                    version={version}
+                    select={setSelectedVersion}
+                    refresh={refresh}
+                    dirty={hasUnsavedEdit}
+                  />
+                )}
                 <ProjectEditor project={editing} update={refresh} />
                 <ProjectMaterials project={editing} refresh={refresh} />
-                {!editing.preview && (
+                {!demo && (
                   <ProjectChat
                     project={editing}
                     refresh={refresh}
                     hasUnsavedEdit={hasUnsavedEdit}
+                    version={version}
+                    selectVersion={setSelectedVersion}
+                    onRevision={(submissionId, baseId) => {
+                      revisionRequest.current = { submissionId, baseId };
+                    }}
                   />
                 )}
-                {pending && pollError && <p role="alert">{pollError}</p>}
+                {working && pollError && <p role="alert">{pollError}</p>}
               </div>
             )}
           </div>

@@ -10,7 +10,10 @@ export type ProjectCard = {
   coverUrl: string | null;
 };
 
-export type PublishedProject = ProjectCard & { preview: "audio-player" };
+export type PublishedProject = ProjectCard & {
+  preview: "audio-player" | "published-video";
+  videoUrl?: string;
+};
 export type Material = {
   id: string;
   name: string;
@@ -19,10 +22,24 @@ export type Material = {
 };
 export type VideoAttempt = {
   submissionId: string;
+  baseVersionId: string | null;
+  canRetry: boolean;
   brief: string;
   materialIds: [string, string];
   status: "pending" | "succeeded" | "failed";
   error: string | null;
+};
+
+export type VideoVersion = ProjectVideo & {
+  createdAt: number;
+  materialIds: [string, string];
+  parentId: string | null;
+  source: "generated" | "edit" | "revision" | "restored";
+};
+
+export type VideoExport = {
+  versionId: string;
+  status: "pending" | "ready" | "failed";
 };
 
 export type Workspace = ProjectCard & {
@@ -30,4 +47,7 @@ export type Workspace = ProjectCard & {
   materials: Material[];
   attempts: VideoAttempt[];
   video: ProjectVideo | null;
+  versions: VideoVersion[];
+  exports: VideoExport[];
+  publishedVersionId: string | null;
 };

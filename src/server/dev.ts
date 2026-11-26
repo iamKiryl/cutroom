@@ -20,6 +20,17 @@ try {
       host,
       port,
       strictPort: true,
+      fs: {
+        deny: [
+          ".env",
+          ".env.*",
+          "*.{crt,pem}",
+          "**/.git/**",
+          "**/data/**",
+          dbPath,
+          `${dbPath}-*`,
+        ],
+      },
       proxy: { "/api": `http://${host}:${address.port}` },
     },
   });

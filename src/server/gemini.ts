@@ -1,6 +1,12 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import sharp from "sharp";
 import { z } from "zod";
 import { effectCatalog } from "../video/project-effects.ts";
+import {
+  editPlan,
+  planDuration,
+  type VideoPlan,
+} from "../video/project-plan.ts";
 import { editablePlanSchema } from "../video/project-schema.ts";
 
 export type SourceImage = { id: string; bytes: Uint8Array };
@@ -8,6 +14,7 @@ export type VideoPlanner = (
   brief: string,
   images: SourceImage[],
   signal: AbortSignal,
+  base?: VideoPlan,
 ) => Promise<unknown>;
 
 export class GenerationError extends Error {}
@@ -30,33 +37,62 @@ const responseSchema = z.object({
     .length(1),
 });
 
-const planSchema = z.toJSONSchema(editablePlanSchema, {
-  target: "draft-2020-12",
-  override: ({ jsonSchema }) => {
-    // Gemini's constrained decoder rejects the combination of nested bounds.
-    // Keep the shape here and enforce the full domain constraints in MCP.
-    delete jsonSchema.minItems;
-    delete jsonSchema.maxItems;
-    delete jsonSchema.minimum;
-    delete jsonSchema.maximum;
-    delete jsonSchema.minLength;
-    delete jsonSchema.maxLength;
-    if (jsonSchema.properties) delete jsonSchema.properties.cursorColor;
-  },
+const revisionSchema = editablePlanSchema.extend({
+  scenes: z.array(
+    editablePlanSchema.shape.scenes.element.extend({
+      actions: z.array(
+        editablePlanSchema.shape.scenes.element.shape.actions.element.extend({
+          cursorColor: z.string().nullable(),
+        }),
+      ),
+    }),
+  ),
 });
-delete planSchema.$schema;
+
+function geminiSchema(
+  schema: typeof editablePlanSchema | typeof revisionSchema,
+) {
+  const { $schema: _, ...result } = z.toJSONSchema(schema, {
+    target: "draft-2020-12",
+    override: ({ jsonSchema }) => {
+      // Gemini's constrained decoder rejects the combination of nested bounds.
+      // Keep the shape here and enforce the full domain constraints in MCP.
+      delete jsonSchema.minItems;
+      delete jsonSchema.maxItems;
+      delete jsonSchema.minimum;
+      delete jsonSchema.maximum;
+      delete jsonSchema.minLength;
+      delete jsonSchema.maxLength;
+      if (schema === editablePlanSchema && jsonSchema.properties)
+        delete jsonSchema.properties.cursorColor;
+    },
+  });
+  return result;
+}
+
+const planSchema = geminiSchema(editablePlanSchema);
+const revisePlanSchema = geminiSchema(revisionSchema);
 
 export function createGeminiPlanner({
   apiKey = process.env.GEMINI_API_KEY,
   model = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite",
   request = fetch,
+  wait = (delay: number, signal: AbortSignal) =>
+    sleep(delay, undefined, { signal }),
 } = {}): VideoPlanner {
-  return async (brief, images, signal) => {
+  return async (brief, images, signal, base) => {
     if (!apiKey?.trim())
       throw new GenerationError("Настройте GEMINI_API_KEY на сервере Cutroom.");
     if (!/^[a-z0-9][a-z0-9.-]*$/i.test(model))
       throw new GenerationError("Проверьте настройку GEMINI_MODEL.");
-    const parts = [{ text: brief }];
+    const parts = base
+      ? [
+          {
+            text: `Выбранный монтажный план: ${JSON.stringify(editPlan(base))}`,
+          },
+          { text: brief },
+        ]
+      : [{ text: brief }];
     const imageParts = await Promise.all(
       images.map(async ({ id, bytes }) => {
         const image = await sharp(bytes)
@@ -78,42 +114,66 @@ export function createGeminiPlanner({
         ];
       }),
     );
-    const response = await request(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-        },
-        signal,
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [
-              {
-                text: [
-                  "Составь монтажный план для вертикального ролика из двух скриншотов. Используй оба ID, ровно 300 кадров при 30 кадрах/с. Используй от 2 до 10 сцен с положительной длительностью; не более 20 действий на сцену.",
-                  "Действия используют startFrame включительно и endFrame исключительно, относительно своей сцены. Выбирай только видимые на снимках цели. area задаётся в долях изображения: x, y, width и height от 0 до 1.",
-                  ...Object.entries(effectCatalog).map(
-                    ([kind, effect]) => `${kind}: ${effect.example}`,
-                  ),
-                  "Для type_text укажи точный текст из брифа и область поля; для click — небольшую область поверх цели. Если по брифу за кликом следует другой экран, закончи клик на последнем кадре сцены и помести следующий экран в следующую сцену.",
-                  "Для move_cursor передай path из 2–8 точек (x и y в долях изображения), включая старт и финиш. area должна быть null. У других эффектов path пропускай.",
-                  "Для reveal укажи область существующих элементов и их количество в count от 2 до 24. Проявление выполняется последовательно сверху вниз; не придумывай элементы, которых нет.",
-                  "Для всех действий укажи enabled: true. text и count должны быть null, когда не нужны. area может быть null для move_cursor, fade_in и zoom без конкретной цели.",
-                  "Не подменяй печать, клик или проявление одной рамкой. Не добавляй рамку или затемнение без необходимости.",
-                ].join(" "),
-              },
-            ],
-          },
-          contents: [{ role: "user", parts: [...parts, ...imageParts.flat()] }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            responseJsonSchema: planSchema,
-          },
-        }),
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+    const init: RequestInit = {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
       },
-    );
+      signal,
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [
+            {
+              text: [
+                base
+                  ? `Измени приложенный монтажный план по брифу. Верни полный план из тех же материалов. Сохрани длительность ${planDuration(base)} кадров при 30 кадрах/с.`
+                  : "Составь монтажный план для вертикального ролика из двух скриншотов. Используй оба ID, ровно 300 кадров при 30 кадрах/с.",
+                "Используй от 2 до 10 сцен с положительной длительностью. Не более 20 действий на сцену.",
+                "Действия используют startFrame включительно и endFrame исключительно, относительно своей сцены. Выбирай только видимые на снимках цели. area задаётся в долях изображения: x, y, width и height от 0 до 1.",
+                ...Object.entries(effectCatalog).map(
+                  ([kind, effect]) => `${kind}: ${effect.example}`,
+                ),
+                "Для type_text укажи точный текст из брифа и область поля; для click — небольшую область поверх цели. Если по брифу за кликом следует другой экран, закончи клик на последнем кадре сцены и помести следующий экран в следующую сцену.",
+                "Для move_cursor передай path из 2–8 точек (x и y в долях изображения), включая старт и финиш. area должна быть null. У других эффектов path пропускай.",
+                "Для reveal укажи область существующих элементов и их количество в count от 2 до 24. Проявление выполняется последовательно сверху вниз; не придумывай элементы, которых нет.",
+                base
+                  ? "Сохрани все настройки эффектов, которых не касается бриф, включая enabled и cursorColor. Если бриф только переставляет сцены, перенеси действия целиком вместе со сценой. Для каждого действия верни cursorColor. Передавай цвет в формате #RRGGBB. Скопируй исходный цвет без изменений, если бриф его не меняет. Используй null, если у действия нет цвета или пользователь явно попросил сбросить цвет. Отключённые эффекты могут содержать незаполненные параметры."
+                  : "Для всех действий укажи enabled: true.",
+                "text и count должны быть null, когда не нужны. area может быть null для move_cursor, fade_in и zoom без конкретной цели.",
+                "Не подменяй печать, клик или проявление одной рамкой. Не добавляй рамку или затемнение без необходимости.",
+              ].join(" "),
+            },
+          ],
+        },
+        contents: [{ role: "user", parts: [...parts, ...imageParts.flat()] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseJsonSchema: base ? revisePlanSchema : planSchema,
+        },
+      }),
+    };
+    signal.throwIfAborted();
+    let response = await request(url, init);
+    for (const delay of [750, 1500]) {
+      if (response.status !== 503) break;
+      const retryAfter = response.headers.get("retry-after");
+      const retryAfterMs =
+        retryAfter === null
+          ? 0
+          : /^\d+$/.test(retryAfter)
+            ? Number(retryAfter) * 1000
+            : Date.parse(retryAfter) - Date.now();
+      if (retryAfterMs > 10_000) break;
+      await response.body?.cancel();
+      await wait(
+        Math.max(delay, retryAfterMs || 0) + Math.random() * 250,
+        signal,
+      );
+      signal.throwIfAborted();
+      response = await request(url, init);
+    }
     if (response.status === 429)
       throw new GenerationError("Достигнут лимит Gemini. Повторите позже.");
     if (response.status === 401 || response.status === 403)
@@ -148,7 +208,18 @@ export function createGeminiPlanner({
       .map(({ text }) => text ?? "")
       .join("");
     try {
-      return JSON.parse(body);
+      const proposal: unknown = JSON.parse(body);
+      if (!base) return proposal;
+      const revision = revisionSchema.safeParse(proposal);
+      if (!revision.success) throw new Error("Invalid revision response");
+      return {
+        scenes: revision.data.scenes.map((scene) => ({
+          ...scene,
+          actions: scene.actions.map(({ cursorColor, ...action }) =>
+            cursorColor === null ? action : { ...action, cursorColor },
+          ),
+        })),
+      };
     } catch {
       throw new GenerationError("Gemini вернул неверный монтажный план.");
     }

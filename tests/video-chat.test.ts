@@ -1,8 +1,9 @@
 import { strict as assert } from "node:assert";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -56,7 +57,10 @@ async function fixture(t: TestContext, options: VideoOptions) {
   const directory = mkdtempSync(join(tmpdir(), "cutroom-video-"));
   const path = join(directory, "cutroom.sqlite");
   const db = openStore(path);
-  const server = createApp(db, origin, false, options).listen(0, "127.0.0.1");
+  const server = createApp(db, origin, false, {
+    exportDirectory: join(directory, "exports"),
+    ...options,
+  }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve, reject) => {
     server.once("listening", resolve);
     server.once("error", reject);
@@ -105,10 +109,12 @@ async function fixture(t: TestContext, options: VideoOptions) {
     user: string,
     body?: object,
     method = body ? "POST" : "GET",
+    extraHeaders?: Record<string, string>,
   ) {
     return fetch(`http://127.0.0.1:${port}/api${path}`, {
       method,
       headers: {
+        ...extraHeaders,
         Origin: origin,
         Cookie: user,
         ...(body && !(body instanceof FormData)
@@ -177,6 +183,7 @@ test("opens an existing database with the new schema and preserves project data"
   );
   assert.deepEqual(readVideoState(upgraded, "audio-player"), {
     attempts: [],
+    versions: [],
     video: null,
   });
   upgraded.close();
@@ -662,4 +669,400 @@ test("removes the old one-video index without discarding a saved draft", async (
   const next = f.input();
   assert.equal((await f.submit(next)).status, 202);
   assert.equal((await f.completed()).video?.id, next.submissionId);
+});
+
+test("migration preserves generated plans and legacy edits in their original order", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "cutroom-legacy-versions-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const path = join(directory, "cutroom.sqlite");
+  const legacy = new DatabaseSync(path);
+  legacy.exec(`
+    CREATE TABLE video_attempts (
+      project_id TEXT, submission_id TEXT, brief TEXT, material_ids TEXT, status TEXT, deadline INTEGER, error TEXT, plan TEXT
+    );
+    CREATE TABLE video_edits (project_id TEXT, submission_id TEXT, revision INTEGER, plan TEXT);
+  `);
+  const ids = [randomUUID(), randomUUID()] as const;
+  const original = plan(...ids);
+  const recent = plan(ids[1], ids[0]);
+  const edited = editPlan(original);
+  edited.scenes[0].durationInFrames = 100;
+  const [originalId, recentId] = [randomUUID(), randomUUID()];
+  const seed = legacy.prepare(
+    "INSERT INTO video_attempts VALUES ('audio-player', ?, 'Test', ?, 'succeeded', 0, NULL, ?)",
+  );
+  seed.run(originalId, JSON.stringify(ids), JSON.stringify(original));
+  seed.run(recentId, JSON.stringify(ids), JSON.stringify(recent));
+  legacy
+    .prepare("INSERT INTO video_edits VALUES ('audio-player', ?, 4, ?)")
+    .run(originalId, JSON.stringify(edited));
+  legacy.close();
+  const upgraded = openStore(path);
+  const { video, versions } = readVideoState(upgraded, "audio-player");
+  assert.equal(video?.id, recentId);
+  assert.deepEqual(
+    versions.map(({ plan }) => plan),
+    [recent, edited, original],
+  );
+  assert.equal(versions[1].parentId, originalId);
+  assert.equal(versions[1].revision, 4);
+  upgraded.close();
+  const reopened = openStore(path);
+  assert.deepEqual(readVideoState(reopened, "audio-player").versions, versions);
+  reopened.close();
+});
+
+test("MCP revisions use the selected base, keep it immutable and preserve it on failure", async (t) => {
+  const answer = deferred<unknown>();
+  const received = deferred<unknown>();
+  let calls = 0;
+  const f = await fixture(t, {
+    planner: async (_brief, images, _signal, base) => {
+      if (!calls++) return plan(...f.materialIds);
+      assert.deepEqual(
+        images.map(({ id }) => id),
+        f.materialIds,
+      );
+      received.resolve(base);
+      if (calls === 2) return answer.promise;
+      return { scenes: [] };
+    },
+  });
+  const first = f.input();
+  assert.equal((await f.submit(first)).status, 202);
+  const original = (await f.completed()).video;
+  assert.ok(original);
+  const path = "/workspace/project/chat";
+  const input = {
+    brief: "Поменяй порядок",
+    submissionId: randomUUID(),
+    baseVersionId: original.id,
+  };
+  assert.equal((await f.request(path, f.other, input)).status, 404);
+  assert.equal(
+    (await f.request(path, f.owner, { ...input, baseVersionId: randomUUID() }))
+      .status,
+    404,
+  );
+  assert.equal((await f.request(path, f.admin, input)).status, 202);
+  assert.deepEqual(await received.promise, original.plan);
+  assert.equal((await f.workspace()).video?.id, original.id);
+  answer.resolve(plan(f.materialIds[1], f.materialIds[0]));
+  const revised = await f.completed();
+  assert.equal(revised.versions[0].source, "revision");
+  assert.equal(revised.versions[0].parentId, original.id);
+  assert.deepEqual(revised.versions[1].plan, original.plan);
+  assert.equal(
+    (await f.request(path, f.owner, { ...input, submissionId: randomUUID() }))
+      .status,
+    202,
+  );
+  const failed = await f.completed();
+  assert.equal(failed.attempts.at(-1)?.status, "failed");
+  assert.equal(failed.video?.id, revised.video?.id);
+  const reopened = openStore(f.path);
+  const attempts = readVideoState(reopened, "project").attempts;
+  assert.equal(attempts[0].baseVersionId, null);
+  assert.equal(attempts[0].canRetry, true);
+  assert.equal(attempts.at(-1)?.baseVersionId, original.id);
+  assert.equal(attempts.at(-1)?.canRetry, true);
+  reopened.close();
+  const restore = await f.request(
+    `/workspace/project/versions/${original.id}/restore`,
+    f.owner,
+    {},
+  );
+  assert.equal(restore.status, 201);
+  const restored = await f.workspace();
+  assert.notEqual(restored.video?.id, original.id);
+  assert.deepEqual(restored.video?.plan, original.plan);
+  assert.equal(restored.versions[0].source, "restored");
+});
+
+test("exports retry after failure, deduplicate and publish only the selected immutable version", async (t) => {
+  let calls = 0;
+  const f = await fixture(t, {
+    planner: async () => plan(...f.materialIds),
+    renderer: async (draft, images, output) => {
+      assert.deepEqual(
+        images.map(({ id }) => id),
+        f.materialIds,
+      );
+      if (++calls === 1) throw new Error("simulated renderer failure");
+      writeFileSync(join(output, "video.mp4"), JSON.stringify(draft));
+      writeFileSync(join(output, "poster.jpg"), "cover");
+    },
+  });
+  assert.equal((await f.submit(f.input())).status, 202);
+  const video = (await f.completed()).video;
+  assert.ok(video);
+  const path = `/workspace/project/versions/${video.id}`;
+  assert.equal((await f.request("/projects/project", "")).status, 404);
+  assert.equal((await f.request(`${path}/publish`, f.owner, {})).status, 409);
+  assert.equal((await f.request(`${path}/export`, f.other, {})).status, 404);
+  const wait = async (id: string, status: string) => {
+    for (let i = 0; i < 50; i++) {
+      if (
+        (await f.workspace()).exports.find(({ versionId }) => versionId === id)
+          ?.status === status
+      )
+        return;
+      await sleep(20);
+    }
+    assert.fail(`Export did not become ${status}`);
+  };
+  assert.equal((await f.request(`${path}/export`, f.owner, {})).status, 202);
+  await wait(video.id, "failed");
+  const starts = await Promise.all([
+    f.request(`${path}/export`, f.owner, {}),
+    f.request(`${path}/export`, f.owner, {}),
+  ]);
+  assert.ok(starts.every((response) => [200, 202].includes(response.status)));
+  await wait(video.id, "ready");
+  assert.equal((await f.request(`${path}/export`, f.owner, {})).status, 200);
+  assert.equal(calls, 2);
+  const download = await f.request(`${path}/video.mp4`, f.owner);
+  assert.equal(download.status, 200);
+  const publishedBytes = await download.text();
+  assert.equal(
+    (await f.request("/projects/project/video.mp4", "")).status,
+    404,
+  );
+  assert.equal((await f.request(`${path}/publish`, f.admin, {})).status, 204);
+  const card = await (await f.request("/projects/project", "")).json();
+  assert.deepEqual(Object.keys(card).sort(), [
+    "author",
+    "coverUrl",
+    "id",
+    "preview",
+    "title",
+    "videoUrl",
+  ]);
+  assert.equal(
+    await (await f.request(card.coverUrl.slice(4), "")).text(),
+    "cover",
+  );
+  assert.equal(
+    (await f.request("/projects/project/video.mp4", "")).status,
+    200,
+  );
+
+  for (const [url, user] of [
+    [`${path}/video.mp4`, f.owner],
+    ["/projects/project/video.mp4", ""],
+  ]) {
+    const partial = await f.request(url, user, undefined, "GET", {
+      Range: "bytes=0-3",
+    });
+    assert.equal(partial.status, 206);
+    assert.equal(await partial.text(), publishedBytes.slice(0, 4));
+    const empty = await f.request(url, user, undefined, "GET", {
+      Range: "bytes=999999-",
+    });
+    assert.equal(empty.status, 416);
+    assert.equal(
+      empty.headers.get("Content-Range"),
+      `bytes */${Buffer.byteLength(publishedBytes)}`,
+    );
+  }
+
+  const broken = f.db
+    .prepare("SELECT job_id FROM video_exports WHERE version_id = ?")
+    .get(video.id);
+  assert.ok(broken);
+  rmSync(join(dirname(f.path), "exports", String(broken.job_id), "poster.jpg"));
+  assert.equal((await f.workspace()).exports[0].status, "failed");
+  assert.equal((await f.request(`${path}/publish`, f.owner, {})).status, 409);
+  assert.equal((await f.request(`${path}/video.mp4`, f.owner)).status, 404);
+  assert.equal((await f.request(`${path}/export`, f.owner, {})).status, 202);
+  await wait(video.id, "ready");
+  assert.equal(calls, 3);
+  assert.equal(
+    await (await f.request("/projects/project/video.mp4", "")).text(),
+    publishedBytes,
+  );
+
+  assert.equal((await f.request(`${path}/publish`, f.other, {})).status, 403);
+  assert.equal((await f.request("/workspace/project", f.other)).status, 403);
+  assert.equal((await f.request(`${path}/video.mp4`, "")).status, 401);
+  const draft = editPlan(video.plan);
+  draft.scenes[0].durationInFrames += 20;
+  const saved = await f.request(
+    "/workspace/project/video",
+    f.owner,
+    { videoId: video.id, revision: video.revision, plan: draft },
+    "PATCH",
+  );
+  assert.equal(saved.status, 200);
+  const latest = await saved.json();
+  const next = `/workspace/project/versions/${latest.id}`;
+  assert.equal((await f.request(`${next}/export`, f.owner, {})).status, 202);
+  await wait(latest.id, "ready");
+  assert.equal(
+    await (await f.request("/projects/project/video.mp4", "")).text(),
+    publishedBytes,
+  );
+  assert.equal((await f.request(`${next}/publish`, f.owner, {})).status, 204);
+  assert.deepEqual(
+    await (await f.request("/projects/project/video.mp4", "")).json(),
+    draft,
+  );
+  assert.equal(
+    (await f.request("/workspace/project", f.admin, undefined, "DELETE"))
+      .status,
+    204,
+  );
+  assert.equal(
+    (await f.request("/projects/project/video.mp4", "")).status,
+    404,
+  );
+});
+
+test("a Gemini 503 retries within the same submission and preserves the revision settings through MCP", async (t) => {
+  let modelCalls = 0;
+  const delays: number[] = [];
+  const f = await fixture(t, {
+    planner: createGeminiPlanner({
+      apiKey: "fixture",
+      model: "gemini-demo",
+      wait: async (delay) => {
+        delays.push(delay);
+      },
+      request: async (_url, init) => {
+        const body = JSON.parse(String(init?.body));
+        const actions =
+          body.generationConfig.responseJsonSchema.properties.scenes.items
+            .properties.actions.items;
+        if (++modelCalls === 1) {
+          assert.match(
+            body.systemInstruction.parts[0].text,
+            /укажи enabled: true/u,
+          );
+          return geminiPlanResponse(timedPlan(f.materialIds));
+        }
+        assert.match(
+          body.systemInstruction.parts[0].text,
+          /Сохрани все настройки эффектов/u,
+        );
+        assert.ok(actions.required.includes("cursorColor"));
+        const original: EditablePlan = JSON.parse(
+          body.contents[0].parts[0].text.slice(
+            "Выбранный монтажный план: ".length,
+          ),
+        );
+        if (modelCalls === 2)
+          return new Response("Temporarily unavailable", {
+            status: 503,
+            headers: { "Retry-After": "1" },
+          });
+        return geminiPlanResponse({
+          scenes: [...original.scenes].reverse().map((scene) => ({
+            ...scene,
+            actions: scene.actions.map((action) => ({
+              ...action,
+              cursorColor: action.cursorColor ?? null,
+            })),
+          })),
+        });
+      },
+    }),
+  });
+  assert.equal((await f.submit(f.input())).status, 202);
+  const { video } = await f.completed();
+  assert.ok(video);
+  const base = editPlan(video.plan);
+  const first = base.scenes[0];
+  first.actions[0] = {
+    ...first.actions[0],
+    enabled: false,
+    area: null,
+    text: null,
+  };
+  first.actions.push({
+    kind: "move_cursor",
+    startFrame: 0,
+    endFrame: 20,
+    enabled: true,
+    area: null,
+    text: null,
+    count: null,
+    cursorColor: "#ef7392",
+    path: [
+      { x: 0.2, y: 0.3 },
+      { x: 0.8, y: 0.4 },
+    ],
+  });
+  const saved = await f.request(
+    "/workspace/project/video",
+    f.owner,
+    {
+      videoId: video.id,
+      revision: video.revision,
+      plan: base,
+    },
+    "PATCH",
+  );
+  assert.equal(saved.status, 200);
+  const { id } = await saved.json();
+  const submissionId = randomUUID();
+  assert.equal(
+    (
+      await f.request("/workspace/project/chat", f.owner, {
+        brief: "Поменяй сцены местами",
+        submissionId,
+        baseVersionId: id,
+      })
+    ).status,
+    202,
+  );
+  const state = await f.completed();
+  assert.equal(state.attempts.length, 2);
+  assert.equal(state.attempts.at(-1)?.status, "succeeded");
+  assert.equal(state.video?.id, submissionId);
+  assert.deepEqual(state.video?.plan.scenes, [...base.scenes].reverse());
+  assert.equal(modelCalls, 3);
+  assert.equal(delays.length, 1);
+  assert.ok(delays[0] >= 1000);
+});
+
+function geminiPlanResponse(plan: unknown) {
+  return Response.json({
+    candidates: [
+      {
+        finishReason: "STOP",
+        content: { parts: [{ text: JSON.stringify(plan) }] },
+      },
+    ],
+  });
+}
+
+test("Gemini stops after two 503 retries and honors cancellation in backoff", async () => {
+  let calls = 0;
+  const request = async () => {
+    calls++;
+    return new Response("Temporarily unavailable", { status: 503 });
+  };
+  const planner = createGeminiPlanner({
+    apiKey: "fixture",
+    request,
+    wait: async () => {},
+  });
+  await assert.rejects(
+    planner("Test", [], new AbortController().signal),
+    /HTTP 503/,
+  );
+  assert.equal(calls, 3);
+  const controller = new AbortController();
+  const cancelled = createGeminiPlanner({
+    apiKey: "fixture",
+    request,
+    wait: async (_delay, signal) => {
+      controller.abort();
+      signal.throwIfAborted();
+    },
+  });
+  await assert.rejects(cancelled("Test", [], controller.signal), {
+    name: "AbortError",
+  });
+  assert.equal(calls, 4);
 });
