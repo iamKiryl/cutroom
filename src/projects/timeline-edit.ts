@@ -51,7 +51,7 @@ export function changeTimeline(
     scenes.splice(selection.scene, 1);
     scenes.splice(destination, 0, scene);
     return {
-      plan: { scenes },
+      plan: { ...plan, scenes },
       selection: { scene: destination, effect: null },
     };
   }
@@ -126,6 +126,7 @@ export function changeTimeline(
   }
   return {
     plan: {
+      ...plan,
       scenes: plan.scenes.map((item, index) =>
         index === selection.scene ? edited : item,
       ),

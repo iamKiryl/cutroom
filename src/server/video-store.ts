@@ -42,6 +42,8 @@ export function createVideoTables(db: DatabaseSync) {
     const columns = db.prepare("PRAGMA table_info(video_attempts)").all();
     if (!columns.some(({ name }) => name === "request_base"))
       db.exec("ALTER TABLE video_attempts ADD COLUMN request_base TEXT");
+    if (!columns.some(({ name }) => name === "request_format"))
+      db.exec("ALTER TABLE video_attempts ADD COLUMN request_format TEXT");
     createVersionTables(db);
   });
 }
@@ -49,17 +51,18 @@ export function createVideoTables(db: DatabaseSync) {
 // NULL denotes an older attempt whose request mode was not saved. An empty
 // value denotes a known request to generate from its recorded images.
 const attemptColumns = `submission_id AS submissionId, brief, material_ids AS materialIds,
-  status, error, NULLIF(request_base, '') AS baseVersionId,
+  status, error, request_format AS format, NULLIF(request_base, '') AS baseVersionId,
   request_base IS NOT NULL AS canRetry`;
 type AttemptRow = Omit<VideoAttempt, "materialIds" | "canRetry"> & {
   materialIds: string;
   canRetry: number;
 };
 
-function viewAttempt(row: AttemptRow): VideoAttempt {
+function viewAttempt({ format, ...row }: AttemptRow): VideoAttempt {
   return {
     ...row,
-    materialIds: JSON.parse(row.materialIds) as [string, string],
+    ...(format ? { format } : {}),
+    materialIds: JSON.parse(row.materialIds) as string[],
     canRetry: Boolean(row.canRetry),
   };
 }
@@ -109,7 +112,7 @@ export function readVideoState(db: DatabaseSync, projectId: string) {
 }
 
 const videoEdit = z.strictObject({
-  videoId: z.uuid(),
+  videoId: z.uuid().nullable(),
   revision: z.number().int().min(0),
   plan: editablePlanSchema,
 });
@@ -124,21 +127,33 @@ export function saveVideoEdit(
     return { status: 400, body: { error: "Некорректный монтажный план." } };
   const { videoId, revision, plan } = parsed.data;
   return writeTransaction(db, () => {
+    expireAttempts(db, projectId);
+    if (
+      db
+        .prepare(
+          "SELECT 1 FROM video_attempts WHERE project_id = ? AND status = 'pending'",
+        )
+        .get(projectId)
+    )
+      return {
+        status: 409,
+        body: { error: "Дождитесь завершения текущей генерации." },
+      };
     const saved = readVersion(db, projectId);
-    if (!saved || saved.id !== videoId || saved.revision !== revision)
+    if ((saved?.id ?? null) !== videoId || (saved?.revision ?? 0) !== revision)
       return {
         status: 409,
         body: {
           error: "Ролик изменился. Обновите страницу перед сохранением.",
         },
       };
-    const issue = planIssue(plan, saved.materialIds);
+    const issue = planIssue(plan, saved?.materialIds ?? []);
     if (issue) return { status: 400, body: { error: issue } };
     const result = insertVersion(db, projectId, {
-      ...saved,
+      materialIds: saved?.materialIds ?? [],
       id: randomUUID(),
-      parentId: saved.id,
-      revision: revision + 1,
+      parentId: saved?.id ?? null,
+      revision: saved ? revision + 1 : 0,
       source: "edit",
       plan,
     });

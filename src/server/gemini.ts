@@ -5,10 +5,16 @@ import { effectCatalog } from "../video/project-effects.ts";
 import {
   type Action,
   editPlan,
+  type FrameFormat,
   planDuration,
   type VideoPlan,
 } from "../video/project-plan.ts";
-import { editablePlanSchema } from "../video/project-schema.ts";
+import {
+  actionSchema,
+  graphicSchema,
+  timedScene,
+} from "../video/project-schema.ts";
+import type { EffectTools } from "./effect-tools.ts";
 
 export type SourceImage = { id: string; bytes: Uint8Array };
 export type VideoPlanner = (
@@ -16,6 +22,8 @@ export type VideoPlanner = (
   images: SourceImage[],
   signal: AbortSignal,
   base?: VideoPlan,
+  effectTools?: EffectTools,
+  format?: FrameFormat,
 ) => Promise<unknown>;
 
 export class GenerationError extends Error {}
@@ -27,10 +35,19 @@ const responseSchema = z.object({
         finishReason: z.literal("STOP"),
         content: z.object({
           parts: z.array(
-            z.object({
-              text: z.string().optional(),
-              thought: z.boolean().optional(),
-            }),
+            z
+              .object({
+                text: z.string().optional(),
+                functionCall: z
+                  .object({
+                    name: z.string(),
+                    args: z.record(z.string(), z.unknown()).optional(),
+                    id: z.string().optional(),
+                  })
+                  .optional(),
+                thought: z.boolean().optional(),
+              })
+              .passthrough(),
           ),
         }),
       }),
@@ -38,22 +55,26 @@ const responseSchema = z.object({
     .length(1),
 });
 
-const revisionSchema = editablePlanSchema.extend({
-  scenes: z.array(
-    editablePlanSchema.shape.scenes.element.extend({
-      actions: z.array(
-        editablePlanSchema.shape.scenes.element.shape.actions.element.extend({
-          cursorColor: z.string().nullable(),
-          ref: z.number().int().nonnegative().nullable().optional(),
-        }),
-      ),
-    }),
-  ),
+const imageScene = timedScene
+  .omit({ graphic: true, id: true })
+  .extend({ materialId: z.string() });
+const graphicScene = timedScene
+  .omit({ materialId: true })
+  .extend({ id: z.uuid(), graphic: graphicSchema });
+const revisionAction = actionSchema.extend({
+  cursorColor: z.string().nullable(),
+  ref: z.number().int().nonnegative().nullable().optional(),
+});
+const imagePlan = z.strictObject({ scenes: z.array(imageScene) });
+const imageRevision = z.strictObject({
+  scenes: z.array(imageScene.extend({ actions: z.array(revisionAction) })),
+});
+const graphicPlan = z.strictObject({ scenes: z.array(graphicScene) });
+const graphicRevision = z.strictObject({
+  scenes: z.array(graphicScene.extend({ actions: z.array(revisionAction) })),
 });
 
-function geminiSchema(
-  schema: typeof editablePlanSchema | typeof revisionSchema,
-) {
+function geminiSchema(schema: z.ZodType, revision: boolean) {
   const { $schema: _, ...result } = z.toJSONSchema(schema, {
     target: "draft-2020-12",
     override: ({ jsonSchema }) => {
@@ -66,15 +87,17 @@ function geminiSchema(
       delete jsonSchema.minLength;
       delete jsonSchema.maxLength;
       if (jsonSchema.properties) delete jsonSchema.properties.typingStyle;
-      if (schema === editablePlanSchema && jsonSchema.properties)
+      if (!revision && jsonSchema.properties)
         delete jsonSchema.properties.cursorColor;
     },
   });
   return result;
 }
 
-const planSchema = geminiSchema(editablePlanSchema);
-const revisePlanSchema = geminiSchema(revisionSchema);
+const planSchema = geminiSchema(imagePlan, false);
+const revisePlanSchema = geminiSchema(imageRevision, true);
+const graphicPlanSchema = geminiSchema(graphicPlan, false);
+const graphicRevisePlanSchema = geminiSchema(graphicRevision, true);
 
 export function createGeminiPlanner({
   apiKey = process.env.GEMINI_API_KEY,
@@ -83,12 +106,13 @@ export function createGeminiPlanner({
   wait = (delay: number, signal: AbortSignal) =>
     sleep(delay, undefined, { signal }),
 } = {}): VideoPlanner {
-  return async (brief, images, signal, base) => {
+  return async (brief, images, signal, base, effectTools, format) => {
     if (!apiKey?.trim())
       throw new GenerationError("Настройте GEMINI_API_KEY на сервере Cutroom.");
     if (!/^[a-z0-9][a-z0-9.-]*$/i.test(model))
       throw new GenerationError("Проверьте настройку GEMINI_MODEL.");
-    const sources: { materialId: string; action: Action }[] = [];
+    const graphic = !images.length;
+    const sources: { sourceId: string | null; action: Action }[] = [];
     const compact = base && {
       scenes: editPlan(base).scenes.map((scene) => ({
         ...scene,
@@ -96,7 +120,10 @@ export function createGeminiPlanner({
           const { typingStyle: _local, ...action } = original;
           if (action.kind !== "type_text") return action;
           const ref = sources.length;
-          sources.push({ materialId: scene.materialId, action: original });
+          sources.push({
+            sourceId: scene.id ?? scene.materialId,
+            action: original,
+          });
           return { ...action, ref };
         }),
       })),
@@ -138,99 +165,237 @@ export function createGeminiPlanner({
         "x-goog-api-key": apiKey,
       },
       signal,
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [
-            {
-              text: [
-                base
+    };
+    const tools = /^gemini-[34](?:[.-]|$)/i.test(model)
+      ? effectTools
+      : undefined;
+    const contents: { role: string; parts: unknown[] }[] = [
+      { role: "user", parts: [...parts, ...imageParts.flat()] },
+    ];
+    const payload = {
+      systemInstruction: {
+        parts: [
+          {
+            text: [
+              graphic
+                ? `Создай графический ролик ${format ?? "9:16"} из брифа. Шаблоны title (заголовок), statement (тезис), cta (призыв). UUID поля id уникален для каждой сцены. При доработке сохраняй ID и параметры сцен, которых не касается бриф. title — до 120 символов, subtitle — до 220, background — #RRGGBB, placement — start, center или end. Без изображений. Координаты эффектов относятся ко всему кадру. Для инструментов передавай UUID в sceneId. Длительность: ${base ? planDuration(base) : 300} кадров, 30 fps.`
+                : base
                   ? `Измени приложенный монтажный план по брифу. Верни полный план из тех же материалов. Сохрани длительность ${planDuration(base)} кадров при 30 кадрах/с.`
                   : "Составь монтажный план для вертикального ролика из двух скриншотов. Используй оба ID, ровно 300 кадров при 30 кадрах/с.",
-                "Используй от 2 до 10 сцен с положительной длительностью. Не более 20 действий на сцену.",
-                "Действия используют startFrame включительно и endFrame исключительно, относительно своей сцены. Выбирай только видимые на снимках цели. area задаётся в долях изображения: x, y, width и height от 0 до 1.",
-                ...Object.entries(effectCatalog).map(
-                  ([kind, effect]) => `${kind}: ${effect.example}`,
-                ),
-                "Для type_text укажи точный текст из брифа и область поля; для click — небольшую область поверх цели. Если по брифу за кликом следует другой экран, закончи клик на последнем кадре сцены и помести следующий экран в следующую сцену.",
-                "Для move_cursor передай path из 2–8 точек (x и y в долях изображения), включая старт и финиш. area должна быть null. У других эффектов path пропускай.",
-                "Для reveal укажи область существующих элементов и их количество в count от 2 до 24. Проявление выполняется последовательно сверху вниз; не придумывай элементы, которых нет.",
-                base
-                  ? "Сохрани ref у существующих действий type_text. Для нового type_text передай ref: null. Для других типов пропусти ref. Сохрани все настройки эффектов, которых не касается бриф, включая enabled и cursorColor. Если бриф только переставляет сцены, перенеси действия целиком вместе со сценой. Для каждого действия верни cursorColor. Передавай цвет в формате #RRGGBB. Скопируй исходный цвет без изменений, если бриф его не меняет. Используй null, если у действия нет цвета или пользователь явно попросил сбросить цвет. Отключённые эффекты могут содержать незаполненные параметры."
-                  : "Для всех действий укажи enabled: true.",
-                "text и count должны быть null, когда не нужны. area может быть null для move_cursor, fade_in и zoom без конкретной цели.",
-                "Не подменяй печать, клик или проявление одной рамкой. Не добавляй рамку или затемнение без необходимости.",
-              ].join(" "),
-            },
-          ],
-        },
-        contents: [{ role: "user", parts: [...parts, ...imageParts.flat()] }],
-        generationConfig: {
-          responseMimeType: "application/json",
-          responseJsonSchema: base ? revisePlanSchema : planSchema,
-        },
-      }),
+              graphic
+                ? "Используй от 1 до 10 сцен с положительной длительностью и до 20 действий на сцену."
+                : "Используй от 2 до 10 сцен с положительной длительностью. Не более 20 действий на сцену.",
+              graphic
+                ? "startFrame включительно, endFrame исключительно. Добавляй действия только когда уместно, иначе actions это пустой список."
+                : "Действия используют startFrame включительно и endFrame исключительно, относительно своей сцены. Выбирай только видимые на снимках цели. area задаётся в долях изображения: x, y, width и height от 0 до 1.",
+              ...Object.entries(effectCatalog).map(
+                ([kind, effect]) => `${kind}: ${effect.example}`,
+              ),
+              ...(tools
+                ? [
+                    "Вызывай effect_* для подбора и проверки параметров новых и изменённых эффектов. Объединяй вызовы в один ответ. Применяй возвращённое действие в итоговом плане, сохраняя ref печати при ревизии. Итоговый ответ должен содержать только JSON с ключом scenes.",
+                  ]
+                : []),
+              graphic
+                ? "Для type_text укажи текст и область кадра, для click укажи точку."
+                : "Для type_text укажи точный текст из брифа и область поля; для click — небольшую область поверх цели. Если по брифу за кликом следует другой экран, закончи клик на последнем кадре сцены и помести следующий экран в следующую сцену.",
+              "Для move_cursor передай path из 2–8 точек (x и y в долях изображения), включая старт и финиш. area должна быть null. У других эффектов path пропускай.",
+              graphic
+                ? "Для reveal используй область кадра и count от 2 до 24."
+                : "Для reveal укажи область существующих элементов и их количество в count от 2 до 24. Проявление выполняется последовательно сверху вниз; не придумывай элементы, которых нет.",
+              base
+                ? "Сохрани ref у существующих действий type_text. Для нового type_text передай ref: null. Для других типов пропусти ref. Сохрани все настройки эффектов, которых не касается бриф, включая enabled и cursorColor. Если бриф только переставляет сцены, перенеси действия целиком вместе со сценой. Для каждого действия верни cursorColor. Передавай цвет в формате #RRGGBB. Скопируй исходный цвет без изменений, если бриф его не меняет. Используй null, если у действия нет цвета или пользователь явно попросил сбросить цвет. Отключённые эффекты могут содержать незаполненные параметры."
+                : "Для всех действий укажи enabled: true.",
+              "text и count должны быть null, когда не нужны. area может быть null для move_cursor, fade_in и zoom без конкретной цели.",
+              "Не подменяй печать, клик или проявление одной рамкой. Не добавляй рамку или затемнение без необходимости.",
+            ].join(" "),
+          },
+        ],
+      },
+      contents,
+      ...(tools
+        ? { tools: [{ functionDeclarations: tools.declarations }] }
+        : {}),
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseJsonSchema: graphic
+          ? base
+            ? graphicRevisePlanSchema
+            : graphicPlanSchema
+          : base
+            ? revisePlanSchema
+            : planSchema,
+      },
     };
-    signal.throwIfAborted();
-    let response = await request(url, init);
-    for (const delay of [750, 1500]) {
-      if (response.status !== 503) break;
-      const retryAfter = response.headers.get("retry-after");
-      const retryAfterMs =
-        retryAfter === null
-          ? 0
-          : /^\d+$/.test(retryAfter)
-            ? Number(retryAfter) * 1000
-            : Date.parse(retryAfter) - Date.now();
-      if (retryAfterMs > 10_000) break;
-      await response.body?.cancel();
-      await wait(
-        Math.max(delay, retryAfterMs || 0) + Math.random() * 250,
-        signal,
-      );
+    const namedTools =
+      tools?.declarations
+        .filter(({ name }) => new RegExp(`\\b${name}\\b`, "i").test(brief))
+        .map(({ name }) => name) ?? [];
+    async function generate(
+      structured = true,
+      forceNamed = false,
+      finalize = false,
+    ): Promise<
+      z.infer<typeof responseSchema>["candidates"][number]["content"]["parts"]
+    > {
+      const { generationConfig, ...requestBody } = payload;
+      init.body = JSON.stringify({
+        ...requestBody,
+        ...(structured ? { generationConfig } : {}),
+        ...(finalize
+          ? { toolConfig: { functionCallingConfig: { mode: "NONE" } } }
+          : {}),
+        ...(forceNamed && namedTools.length
+          ? {
+              toolConfig: {
+                functionCallingConfig: {
+                  mode: "ANY",
+                  allowedFunctionNames: namedTools,
+                },
+              },
+            }
+          : {}),
+      });
       signal.throwIfAborted();
-      response = await request(url, init);
-    }
-    if (response.status === 429)
-      throw new GenerationError("Достигнут лимит Gemini. Повторите позже.");
-    if (response.status === 401 || response.status === 403)
-      throw new GenerationError("Проверьте ключ и доступ проекта к Gemini.");
-    if (response.status === 404)
-      throw new GenerationError(
-        `Модель ${model} недоступна для этого проекта Gemini. Проверьте GEMINI_MODEL.`,
-      );
-    if (response.status === 400) {
-      const body = await response.json().catch(() => null);
-      if (
-        Array.isArray(body?.error?.details) &&
-        body.error.details.some(
-          (detail: { reason?: unknown } | null) =>
-            detail?.reason === "API_KEY_INVALID",
-        )
-      )
-        throw new GenerationError(
-          "Gemini отклонил ключ. Проверьте GEMINI_API_KEY.",
+      let response = await request(url, init);
+      for (const delay of [750, 1500]) {
+        if (response.status !== 503) break;
+        const retryAfter = response.headers.get("retry-after");
+        const retryAfterMs =
+          retryAfter === null
+            ? 0
+            : /^\d+$/.test(retryAfter)
+              ? Number(retryAfter) * 1000
+              : Date.parse(retryAfter) - Date.now();
+        if (retryAfterMs > 10_000) break;
+        await response.body?.cancel();
+        await wait(
+          Math.max(delay, retryAfterMs || 0) + Math.random() * 250,
+          signal,
         );
-      throw new GenerationError("Gemini отклонил формат запроса (HTTP 400).");
+        signal.throwIfAborted();
+        response = await request(url, init);
+      }
+      if (response.status === 429)
+        throw new GenerationError("Достигнут лимит Gemini. Повторите позже.");
+      if (response.status === 401 || response.status === 403)
+        throw new GenerationError("Проверьте ключ и доступ проекта к Gemini.");
+      if (response.status === 404)
+        throw new GenerationError(
+          `Модель ${model} недоступна для этого проекта Gemini. Проверьте GEMINI_MODEL.`,
+        );
+      if (response.status === 400) {
+        const body = await response.json().catch(() => null);
+        if (
+          Array.isArray(body?.error?.details) &&
+          body.error.details.some(
+            (detail: { reason?: unknown } | null) =>
+              detail?.reason === "API_KEY_INVALID",
+          )
+        )
+          throw new GenerationError(
+            "Gemini отклонил ключ. Проверьте GEMINI_API_KEY.",
+          );
+        throw new GenerationError("Gemini отклонил формат запроса (HTTP 400).");
+      }
+      if (!response.ok)
+        throw new GenerationError(
+          `Gemini временно недоступен (HTTP ${response.status}). Повторите позже.`,
+        );
+      const parsed = responseSchema.safeParse(await response.json());
+      if (!parsed.success)
+        throw new GenerationError(
+          "Gemini не вернул завершённый монтажный план.",
+        );
+      return parsed.data.candidates[0].content.parts;
     }
-    if (!response.ok)
-      throw new GenerationError(
-        `Gemini временно недоступен (HTTP ${response.status}). Повторите позже.`,
+
+    let responseParts = await generate(
+      !tools || (graphic && !namedTools.length),
+      true,
+    );
+    let hasToolResponses = false;
+    if (tools) {
+      let remainingCalls = 32;
+      for (let round = 0; round < 4; round++) {
+        const calls = responseParts.flatMap((part) =>
+          part.functionCall ? [part.functionCall] : [],
+        );
+        if (!calls.length) break;
+        remainingCalls -= calls.length;
+        if (round === 3 || remainingCalls < 0)
+          throw new GenerationError(
+            "Gemini превысил лимит вызовов инструментов эффектов.",
+          );
+        contents.push({ role: "model", parts: responseParts });
+        const responses = [];
+        let validated = false;
+        for (const { name, args, id } of calls) {
+          signal.throwIfAborted();
+          const result = await tools.call(name, args ?? {});
+          validated ||= Boolean(result.action);
+          responses.push({
+            functionResponse: {
+              name,
+              ...(id ? { id } : {}),
+              response: result,
+            },
+          });
+        }
+        contents.push({ role: "user", parts: responses });
+        hasToolResponses = true;
+        responseParts = await generate(true, false, validated);
+        if (validated) break;
+      }
+    }
+    function parsePlan(parts: typeof responseParts): unknown {
+      const body = parts
+        .filter(({ thought }) => !thought)
+        .map(({ text }) => text ?? "")
+        .join("")
+        .trim();
+      return JSON.parse(
+        body.replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1"),
       );
-    const parsed = responseSchema.safeParse(await response.json());
-    if (!parsed.success)
-      throw new GenerationError("Gemini не вернул завершённый монтажный план.");
-    const body = parsed.data.candidates[0].content.parts
-      .filter(({ thought }) => !thought)
-      .map(({ text }) => text ?? "")
-      .join("");
+    }
     try {
-      const proposal: unknown = JSON.parse(body);
-      if (!base) return proposal;
-      const revision = revisionSchema.safeParse(proposal);
+      let proposal: unknown;
+      try {
+        proposal = parsePlan(responseParts);
+        if (
+          !(
+            graphic
+              ? base
+                ? graphicRevision
+                : graphicPlan
+              : base
+                ? imageRevision
+                : imagePlan
+          ).safeParse(proposal).success &&
+          tools &&
+          !hasToolResponses
+        )
+          throw new Error("Unstructured plan");
+      } catch (error) {
+        if (!tools || hasToolResponses) throw error;
+        proposal = parsePlan(await generate(true, false, true));
+      }
+      if (!base)
+        return graphic
+          ? {
+              scenes: graphicPlan
+                .parse(proposal)
+                .scenes.map((scene) => ({ ...scene, materialId: null })),
+            }
+          : proposal;
+      const revision = (graphic ? graphicRevision : imageRevision).safeParse(
+        proposal,
+      );
       if (!revision.success) throw new Error("Invalid revision response");
       return {
         scenes: revision.data.scenes.map((scene) => ({
           ...scene,
+          ...(graphic ? { materialId: null } : {}),
           actions: scene.actions.map(
             ({ cursorColor, ref, typingStyle: _ignored, ...action }) => {
               if (action.kind === "type_text" && ref === undefined)
@@ -240,7 +405,8 @@ export function createGeminiPlanner({
                 ref != null &&
                 (!source ||
                   action.kind !== "type_text" ||
-                  source.materialId !== scene.materialId)
+                  source.sourceId !==
+                    ("id" in scene ? scene.id : scene.materialId))
               )
                 throw new Error("Invalid source action");
               const style =

@@ -16,7 +16,7 @@ const legacyScene = z.strictObject({
   fadeIn: z.boolean(),
 });
 
-const action = z.strictObject({
+export const actionSchema = z.strictObject({
   kind: z.enum(effectKinds),
   startFrame: z.number().int().min(0),
   endFrame: z.number().int().min(1),
@@ -46,18 +46,31 @@ const action = z.strictObject({
     .max(cursorPointLimit)
     .optional(),
 });
-const timedScene = z.strictObject({
-  materialId: z.string(),
+export const frameFormat = z.enum(["9:16", "16:9", "1:1"]);
+export const graphicSchema = z.strictObject({
+  template: z.enum(["title", "statement", "cta"]),
+  title: z.string().max(120),
+  subtitle: z.string().max(220),
+  background: z.string().regex(/^#[0-9a-f]{6}$/i),
+  placement: z.enum(["start", "center", "end"]),
+});
+
+export const timedScene = z.strictObject({
+  materialId: z.string().nullable(),
+  id: z.uuid().optional(),
+  graphic: graphicSchema.optional(),
   durationInFrames: z.number().int().min(1),
-  actions: z.array(action).max(20),
+  actions: z.array(actionSchema).max(20),
 });
 
 export const editablePlanSchema = z.strictObject({
-  scenes: z.array(timedScene).min(2).max(10),
+  format: frameFormat.optional(),
+  scenes: z.array(timedScene).min(1).max(10),
 });
 export const videoPlanSchema = z.strictObject({
+  format: frameFormat.optional(),
   scenes: z
     .array(z.union([timedScene, legacyScene]))
-    .min(2)
+    .min(1)
     .max(10),
 });

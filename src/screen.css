@@ -554,10 +554,8 @@ select {
 }
 
 .slash-effects {
-  position: absolute;
+  position: fixed;
   z-index: 5;
-  top: 100%;
-  width: 100%;
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -672,4 +670,33 @@ select {
 }
 .timeline-block.effect-off {
   opacity: 0.55;
+}
+
+.editor-disclosure > summary {
+  cursor: pointer;
+  padding: 10px 0;
+  font-weight: 600;
+}
+
+.back-to-preview {
+  display: inline-block;
+  margin-bottom: 8px;
+}
+
+@media (min-width: 900px) {
+  .project-layout > .project-video-editor {
+    align-self: stretch;
+    align-content: start;
+  }
+
+  .editor-preview {
+    position: sticky;
+    top: 12px;
+    z-index: 2;
+    --preview-width: clamp(150px, calc((100dvh - 64px) * 0.5625), 320px);
+  }
+
+  .back-to-preview {
+    display: none;
+  }
 }

@@ -31,6 +31,13 @@ export function insertEffect(
   command: NonNullable<ReturnType<typeof effectCommand>>,
   label: string,
 ) {
-  const result = value.slice(0, command.start) + label;
+  const result = value.slice(0, command.start) + label.toLocaleLowerCase("ru");
   return { value: result + value.slice(command.end), caret: result.length };
+}
+
+export function appendEffect(value: string, label: string) {
+  const next = [value.trimEnd(), label.toLocaleLowerCase("ru")]
+    .filter(Boolean)
+    .join(" ");
+  return next.length <= 2000 ? next : value;
 }

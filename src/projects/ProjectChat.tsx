@@ -1,7 +1,10 @@
 import { type FormEvent, useRef, useState } from "react";
 import { effectCatalog } from "../video/project-effects";
+import type { FrameFormat } from "../video/project-plan";
 import { api, errorMessage, json } from "./api";
 import BriefInput from "./BriefInput";
+import { appendEffect } from "./effect-commands";
+import { FrameFormatField } from "./FrameFormatField";
 import type { VideoAttempt, VideoVersion, Workspace } from "./types";
 
 export function ProjectChat({
@@ -23,6 +26,11 @@ export function ProjectChat({
   const [brief, setBrief] = useState("");
   const [newVideo, setNewVideo] = useState(false);
   const base = newVideo ? undefined : version;
+  const [sourceMode, setSourceMode] = useState<"graphic" | "images">();
+  const graphic =
+    (sourceMode ?? (project.materials.length < 2 ? "graphic" : "images")) ===
+    "graphic";
+  const [format, setFormat] = useState<FrameFormat>("9:16");
   const [selection, setSelected] = useState<string[]>(
     latest?.materialIds ?? [],
   );
@@ -37,6 +45,8 @@ export function ProjectChat({
     setBrief(attempt.brief);
     setNewVideo(attempt.baseVersionId === null);
     setSelected(attempt.materialIds);
+    setSourceMode(attempt.materialIds.length ? "images" : "graphic");
+    setFormat(attempt.format ?? "9:16");
     if (attempt.baseVersionId)
       selectVersion(
         attempt.baseVersionId === project.video?.id
@@ -51,7 +61,7 @@ export function ProjectChat({
     if (
       disabled ||
       hasUnsavedEdit ||
-      (!base && selected.length !== 2) ||
+      (!base && !graphic && selected.length !== 2) ||
       !brief.trim()
     )
       return;
@@ -59,7 +69,9 @@ export function ProjectChat({
     setError("");
     const source = base
       ? { baseVersionId: base.id }
-      : { materialIds: selected };
+      : graphic
+        ? { format }
+        : { materialIds: selected };
     const payload = JSON.stringify({ brief, ...source });
     if (unconfirmed.current?.payload !== payload) {
       unconfirmed.current = { payload, id: crypto.randomUUID() };
@@ -83,75 +95,104 @@ export function ProjectChat({
     }
   }
 
+  function renderAttempt(attempt: VideoAttempt) {
+    return (
+      <li key={attempt.submissionId}>
+        <p className="chat-brief">{attempt.brief}</p>
+        <p className="muted">
+          {attempt.materialIds.length
+            ? attempt.materialIds
+                .map((id) => names.get(id) ?? "Удалённое изображение")
+                .join(" · ")
+            : attempt.format && `Без изображений · ${attempt.format}`}
+        </p>
+        {attempt.status === "pending" && <p role="status">Создаём видео…</p>}
+        {attempt.status === "failed" && (
+          <>
+            <p role="alert">{attempt.error}</p>
+            {attempt.canRetry &&
+              (attempt.baseVersionId
+                ? project.versions.some(
+                    ({ id }) => id === attempt.baseVersionId,
+                  )
+                : attempt.materialIds.every((id) => names.has(id))) && (
+                <button
+                  type="button"
+                  disabled={disabled || hasUnsavedEdit}
+                  onClick={() => prepareRetry(attempt)}
+                >
+                  Восстановить запрос
+                </button>
+              )}
+          </>
+        )}
+        {attempt.status === "succeeded" && <p role="status">Ролик готов.</p>}
+      </li>
+    );
+  }
+
   return (
     <section className="panel project-chat" aria-label="Чат с видеоботом">
       <h2>Чат с видеоботом</h2>
-      {project.attempts.length > 0 && (
-        <ol className="chat-history">
-          {project.attempts.map((attempt) => (
-            <li key={attempt.submissionId}>
-              <p className="chat-brief">{attempt.brief}</p>
-              <p className="muted">
-                {attempt.materialIds
-                  .map((id) => names.get(id) ?? "Удалённое изображение")
-                  .join(" · ")}
-              </p>
-              {attempt.status === "pending" && (
-                <p role="status">Создаём видео…</p>
-              )}
-              {attempt.status === "failed" && (
-                <>
-                  <p role="alert">{attempt.error}</p>
-                  {attempt === latest &&
-                    attempt.canRetry &&
-                    (attempt.baseVersionId
-                      ? project.versions.some(
-                          ({ id }) => id === attempt.baseVersionId,
-                        )
-                      : attempt.materialIds.every((id) => names.has(id))) && (
-                      <button
-                        type="button"
-                        disabled={disabled || hasUnsavedEdit}
-                        onClick={() => prepareRetry(attempt)}
-                      >
-                        Восстановить запрос
-                      </button>
-                    )}
-                </>
-              )}
-              {attempt.status === "succeeded" && (
-                <p role="status">Ролик готов.</p>
-              )}
-            </li>
-          ))}
-        </ol>
+      {latest && <ol className="chat-history">{renderAttempt(latest)}</ol>}
+      {project.attempts.length > 1 && (
+        <details className="editor-disclosure">
+          <summary>Предыдущие обращения</summary>
+          <ol className="chat-history">
+            {project.attempts.slice(0, -1).map(renderAttempt)}
+          </ol>
+        </details>
       )}
-      {project.materials.length < 2 ? (
-        <p className="muted">Загрузите два изображения, чтобы создать ролик.</p>
-      ) : (
-        <form onSubmit={submit}>
-          {version && (
+      <form onSubmit={submit}>
+        {version && (
+          <label>
+            Задача для бота
+            <select
+              disabled={disabled}
+              value={newVideo ? "new" : "revise"}
+              onChange={(event) =>
+                setNewVideo(event.currentTarget.value === "new")
+              }
+            >
+              <option value="revise">Доработать выбранную версию</option>
+              <option value="new">Создать новый ролик</option>
+            </select>
+          </label>
+        )}
+        {!base && (
+          <fieldset disabled={disabled}>
             <label>
-              Задача для бота
+              Источник сцен
               <select
-                disabled={disabled}
-                value={newVideo ? "new" : "revise"}
+                value={graphic ? "graphic" : "images"}
                 onChange={(event) =>
-                  setNewVideo(event.currentTarget.value === "new")
+                  setSourceMode(
+                    event.currentTarget.value === "graphic"
+                      ? "graphic"
+                      : "images",
+                  )
                 }
               >
-                <option value="revise">Доработать выбранную версию</option>
-                <option value="new">Создать ролик из двух изображений</option>
+                <option value="graphic">Без изображений</option>
+                <option value="images">Два изображения</option>
               </select>
             </label>
-          )}
-          {base ? (
-            <p className="muted">
-              {base.materialIds.map((id) => names.get(id)).join(" · ")}
-            </p>
-          ) : (
+            {graphic && <FrameFormatField value={format} change={setFormat} />}
+          </fieldset>
+        )}
+        {base ? (
+          <p className="muted">
+            {base.materialIds.map((id) => names.get(id)).join(" · ") ||
+              base.plan.format ||
+              "9:16"}
+          </p>
+        ) : (
+          !graphic && (
             <fieldset disabled={disabled}>
               <legend>Выберите два изображения</legend>
+              {project.materials.length < 2 && (
+                <p>Загрузите два изображения в материалы проекта.</p>
+              )}
               {project.materials.map(({ id, name }) => {
                 const checked = selected.includes(id);
                 return (
@@ -176,60 +217,59 @@ export function ProjectChat({
                 );
               })}
             </fieldset>
-          )}
-          <BriefInput value={brief} change={setBrief} disabled={disabled} />
-          <details className="effect-catalog">
-            <summary>Что можно попросить</summary>
-            <ul>
-              {Object.entries(effectCatalog).map(([kind, effect]) => (
-                <li key={kind}>
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    onClick={() =>
-                      setBrief((value) => {
-                        const next = [value.trimEnd(), effect.label]
-                          .filter(Boolean)
-                          .join(" ");
-                        return next.length <= 2000 ? next : value;
-                      })
-                    }
-                  >
-                    {effect.label}
-                  </button>
-                  <span>{effect.example}</span>
-                </li>
-              ))}
-            </ul>
-          </details>
-          <p className="muted">
-            {base
+          )
+        )}
+        <BriefInput value={brief} change={setBrief} disabled={disabled} />
+        <details className="effect-catalog">
+          <summary>Что можно попросить</summary>
+          <ul>
+            {Object.entries(effectCatalog).map(([kind, effect]) => (
+              <li key={kind}>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() =>
+                    setBrief((value) => appendEffect(value, effect.label))
+                  }
+                >
+                  {effect.label}
+                </button>
+                <span>{effect.example}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+        <p className="muted">
+          {base
+            ? base.materialIds.length
               ? "Бриф, план версии и её материалы будут отправлены Google Gemini."
+              : "Бриф и план версии будут отправлены Google Gemini."
+            : graphic
+              ? "Бриф будет отправлен Google Gemini."
               : "Бриф и выбранные изображения будут отправлены Google Gemini."}
+        </p>
+        {hasUnsavedEdit && (
+          <p className="muted">
+            Сохраните или сбросьте правки перед новой генерацией.
           </p>
-          {hasUnsavedEdit && (
-            <p className="muted">
-              Сохраните или сбросьте правки перед новой генерацией.
-            </p>
-          )}
-          <button
-            className="primary"
-            type="submit"
-            disabled={
-              disabled ||
-              hasUnsavedEdit ||
-              (!base && selected.length !== 2) ||
-              !brief.trim()
-            }
-          >
-            {base
-              ? "Доработать версию"
-              : project.video
-                ? "Создать новый ролик"
-                : "Создать видео"}
-          </button>
-        </form>
-      )}
+        )}
+        <button
+          className="primary"
+          type="submit"
+          disabled={
+            disabled ||
+            hasUnsavedEdit ||
+            (!base && !graphic && selected.length !== 2) ||
+            !brief.trim()
+          }
+        >
+          {base
+            ? "Доработать версию"
+            : project.video
+              ? "Создать новый ролик"
+              : "Создать видео"}
+        </button>
+      </form>
       {error && <p role="alert">{error}</p>}
     </section>
   );

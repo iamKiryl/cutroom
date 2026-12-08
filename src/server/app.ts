@@ -273,7 +273,9 @@ export function createApp(
     res.status(result.status).json(result.body);
   });
   app.patch("/api/workspace/:id/video", (req, res) => {
-    const { id } = requireEditor(req, req.params.id);
+    const { id, preview } = requireEditor(req, req.params.id);
+    if (preview === "audio-player")
+      throw new HttpError(409, "Создайте черновик, чтобы сохранить монтаж.");
     const result = saveVideoEdit(db, id, req.body);
     res.status(result.status).json(result.body);
   });

@@ -24,7 +24,7 @@ export function versionHistory(
   ).map((row) => ({
     ...row,
     plan: JSON.parse(row.plan) as VideoPlan,
-    materialIds: JSON.parse(row.materialIds) as [string, string],
+    materialIds: JSON.parse(row.materialIds) as string[],
   }));
 }
 
@@ -44,7 +44,7 @@ export function readVersion(
     row && {
       ...row,
       plan: JSON.parse(row.plan) as VideoPlan,
-      materialIds: JSON.parse(row.materialIds) as [string, string],
+      materialIds: JSON.parse(row.materialIds) as string[],
     }
   );
 }
@@ -108,7 +108,7 @@ export function createVersionTables(db: DatabaseSync) {
     revision: number | null;
   }[];
   for (const row of records) {
-    const materialIds = JSON.parse(row.materialIds) as [string, string];
+    const materialIds = JSON.parse(row.materialIds) as string[];
     insertVersion(db, row.projectId, {
       id: row.id,
       plan: JSON.parse(row.plan),
