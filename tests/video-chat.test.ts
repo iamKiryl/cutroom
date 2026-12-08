@@ -1085,3 +1085,216 @@ test("Gemini stops after two 503 retries and honors cancellation in backoff", as
   });
   assert.equal(calls, 4);
 });
+
+test("Gemini can call an MCP effect while creating and revising a video", async (t) => {
+  let calls = 0;
+  let completedRounds = 0;
+  const f = await fixture(t, {
+    planner: createGeminiPlanner({
+      apiKey: "fixture",
+      model: "gemini-3.5-flash-lite",
+      request: async (_url, init) => {
+        calls++;
+        const body = JSON.parse(String(init?.body));
+        assert.equal(body.tools[0].functionDeclarations.length, 7);
+        if (body.contents.length === 1) {
+          return Response.json({
+            candidates: [
+              {
+                finishReason: "STOP",
+                content: {
+                  parts: [
+                    {
+                      functionCall: {
+                        name: "effect_fade_in",
+                        id: "fade-1",
+                        args: {
+                          materialId: f.materialIds[1],
+                          durationInFrames: 200,
+                          startFrame: 0,
+                          endFrame: 10,
+                        },
+                      },
+                      thoughtSignature: "c2lnbmF0dXJl",
+                    },
+                  ],
+                },
+              },
+            ],
+          });
+        }
+        assert.equal(body.contents.length, 3);
+        assert.equal(body.toolConfig.functionCallingConfig.mode, "NONE");
+        assert.equal(
+          body.contents[1].parts[0].thoughtSignature,
+          "c2lnbmF0dXJl",
+        );
+        const result = body.contents[2].parts[0].functionResponse;
+        assert.equal(result.id, "fade-1");
+        assert.equal(result.response.action.kind, "fade_in");
+        completedRounds++;
+        return geminiPlanResponse({
+          scenes: [
+            {
+              materialId: f.materialIds[0],
+              durationInFrames: 100,
+              actions: [],
+            },
+            {
+              materialId: f.materialIds[1],
+              durationInFrames: 200,
+              actions: [
+                {
+                  ...result.response.action,
+                  ...(completedRounds === 2 ? { cursorColor: null } : {}),
+                },
+              ],
+            },
+          ],
+        });
+      },
+    }),
+  });
+  assert.equal((await f.submit(f.input())).status, 202);
+  const initial = await f.completed();
+  assert.ok(initial.video, initial.attempts.at(-1)?.error ?? undefined);
+  assert.equal(initial.attempts.at(-1)?.status, "succeeded");
+  assert.equal(
+    (
+      await f.request("/workspace/project/chat", f.owner, {
+        brief: "Короткое затемнение",
+        submissionId: randomUUID(),
+        baseVersionId: initial.video.id,
+      })
+    ).status,
+    202,
+  );
+  const revised = await f.completed();
+  assert.equal(revised.attempts.at(-1)?.status, "succeeded");
+  assert.notEqual(revised.video?.id, initial.video.id);
+  assert.deepEqual(revised.video?.plan, initial.video.plan);
+  assert.equal(calls, 4);
+  assert.equal(completedRounds, 2);
+});
+
+function titleScene(title: string, durationInFrames: number) {
+  return {
+    id: randomUUID(),
+    materialId: null,
+    durationInFrames,
+    actions: [],
+    graphic: {
+      template: "title" as const,
+      title,
+      subtitle: "",
+      background: "#142527",
+      placement: "center" as const,
+    },
+  };
+}
+
+test("a first manual graphic version needs no Gemini or materials and can be revised in chat", async (t) => {
+  const opening = titleScene("Открытие", 100);
+  const closing = titleScene("Финал", 200);
+  let calls = 0;
+  const f = await fixture(t, {
+    planner: async (_brief, images, _signal, base, tools, format) => {
+      calls++;
+      assert.deepEqual(images, []);
+      assert.equal(format, "1:1");
+      assert.deepEqual(base?.scenes, [closing, opening]);
+      assert.ok(tools);
+      const effect = await tools.call("effect_fade_in", {
+        sceneId: closing.id,
+        startFrame: 0,
+        endFrame: 20,
+        durationInFrames: 200,
+      });
+      assert.equal((effect.action as { kind: string }).kind, "fade_in");
+      return { scenes: [{ ...closing, actions: [effect.action] }, opening] };
+    },
+  });
+  const path = "/workspace/project";
+  const send = (body: object, user = f.owner) =>
+    f.request(`${path}/video`, user, body, "PATCH");
+  const initial = {
+    videoId: null,
+    revision: 0,
+    plan: { format: "16:9", scenes: [opening, closing] },
+  };
+  assert.equal((await send(initial, f.other)).status, 404);
+  assert.equal(
+    (
+      await send({
+        ...initial,
+        plan: { ...initial.plan, scenes: [opening, opening] },
+      })
+    ).status,
+    400,
+  );
+  const manual = await send(initial);
+  assert.equal(manual.status, 200);
+  assert.equal((await send(initial)).status, 409);
+  const first = await manual.json();
+  const next = await send({
+    videoId: first.id,
+    revision: first.revision,
+    plan: { format: "1:1", scenes: [closing, opening] },
+  });
+  assert.equal(next.status, 200);
+  assert.equal(calls, 0);
+  assert.deepEqual((await f.workspace()).attempts, []);
+  const second = await next.json();
+  const revision = {
+    brief: "Затемни начало",
+    submissionId: randomUUID(),
+    baseVersionId: second.id,
+  };
+  assert.equal(
+    (await f.request(`${path}/chat`, f.owner, revision)).status,
+    202,
+  );
+  const state = await f.completed();
+  assert.equal(state.attempts.at(-1)?.status, "succeeded");
+  assert.equal(state.versions[0].plan.format, "1:1");
+  assert.deepEqual(state.versions[0].materialIds, []);
+  assert.equal(state.versions[0].parentId, second.id);
+  assert.deepEqual(state.versions.at(-1)?.plan, initial.plan);
+  assert.equal(calls, 1);
+});
+
+test("text brief uses existing Gemini adapter without inline images and deduplicates through MCP", async (t) => {
+  const { materialId: _, ...scene } = titleScene("Текстовый ролик", 300);
+  let calls = 0;
+  const planner = createGeminiPlanner({
+    apiKey: "test",
+    model: "gemini-2.5-flash",
+    request: async (_url, init) => {
+      calls++;
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.contents[0].parts.length, 1);
+      assert.match(body.systemInstruction.parts[0].text, /16:9/);
+      return geminiPlanResponse({ scenes: [scene] });
+    },
+  });
+  const f = await fixture(t, { planner });
+  const input = {
+    brief: "Сделай видео без изображений",
+    format: "16:9",
+    submissionId: randomUUID(),
+  };
+  const responses = await Promise.all(
+    [input, input].map((body) =>
+      f.request("/workspace/project/chat", f.owner, body),
+    ),
+  );
+  assert.deepEqual(responses.map((r) => r.status).sort(), [200, 202]);
+  const state = await f.completed();
+  assert.equal(calls, 1);
+  assert.equal(state.versions.length, 1);
+  assert.equal(state.attempts[0].format, "16:9");
+  assert.deepEqual(state.versions[0].plan, {
+    format: "16:9",
+    scenes: [{ ...scene, materialId: null }],
+  });
+});

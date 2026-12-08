@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { getVideoMetadata } from "@remotion/renderer";
+import sharp from "sharp";
+import { renderVideo } from "../src/server/render-video.ts";
+import type { FrameFormat } from "../src/video/project-plan.ts";
+
+test("graphic scenes export matching MP4 and poster in all three frame formats", {
+  timeout: 180_000,
+}, async (t) => {
+  const temp = await mkdtemp(join(tmpdir(), "cutroom-graphic-render-"));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const expectations: [FrameFormat, number, number][] = [
+    ["9:16", 1080, 1920],
+    ["16:9", 1920, 1080],
+    ["1:1", 1080, 1080],
+  ];
+  for (const [format, width, height] of expectations) {
+    const output = join(temp, format.replace(":", "-"));
+    await mkdir(output);
+    await renderVideo(
+      {
+        format,
+        scenes: [
+          {
+            id: randomUUID(),
+            materialId: null,
+            durationInFrames: 6,
+            actions: [],
+            graphic: {
+              template: "title",
+              title:
+                "Создавайте короткие ролики из текста, уточняйте детали монтажа и сразу смотрите результат в Cutroom",
+              subtitle: "Текст на первом кадре",
+              background: "#142527",
+              placement: "center",
+            },
+          },
+        ],
+      },
+      [],
+      output,
+      AbortSignal.timeout(55_000),
+    );
+    const video = await getVideoMetadata(join(output, "video.mp4"));
+    assert.deepEqual(
+      [video.width, video.height, video.fps, video.durationInSeconds],
+      [width, height, 30, 0.2],
+    );
+    const image = sharp(join(output, "poster.jpg"));
+    const poster = await image.metadata();
+    assert.deepEqual([poster.width, poster.height], [width, height]);
+    const { data, info } = await image
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    let textPixels = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * info.channels;
+        if (data[i] < 180 || data[i + 1] < 180 || data[i + 2] < 180) continue;
+        textPixels++;
+        assert.ok(x > 40 && x < width - 40 && y > 40 && y < height - 40);
+      }
+    }
+    assert.ok(textPixels > 800, "poster should contain the bright title");
+  }
+});

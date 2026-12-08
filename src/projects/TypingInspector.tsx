@@ -9,7 +9,7 @@ export function TypingInspector({
 }: {
   action: Action;
   update: (style: Style) => void;
-  sample: () => void;
+  sample?: () => void;
 }) {
   const style = action.typingStyle;
   const background = style ? style.background : "#f8faf9";
@@ -56,9 +56,11 @@ export function TypingInspector({
           />
         </label>
       )}
-      <button type="button" onClick={sample}>
-        Взять цвет с кадра
-      </button>
+      {sample && (
+        <button type="button" onClick={sample}>
+          Взять цвет с кадра
+        </button>
+      )}
       <label>
         Цвет текста {foreground ?? "· авто"}
         <input

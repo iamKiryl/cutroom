@@ -112,6 +112,7 @@ export function ProjectPage({
     null,
   );
   const [selectedVersion, setSelectedVersion] = useState<string | null>(null);
+  const [manualProjectId, setManualProjectId] = useState<string>();
   const [hasUnsavedEdit, setHasUnsavedEdit] = useState(false);
   const [updated, setUpdated] = useState<Workspace>();
   const [shareStatus, setShareStatus] = useState("");
@@ -243,16 +244,20 @@ export function ProjectPage({
               <Suspense fallback={<p role="status">Загрузка видео…</p>}>
                 <DemoPlayer />
               </Suspense>
-            ) : editing && version ? (
+            ) : editing && (version || manualProjectId === editing.id) ? (
               <Suspense fallback={<p role="status">Загрузка видео…</p>}>
                 <ProjectTimeline
-                  key={version.id}
+                  key={version?.id ?? editing.id}
                   projectId={editing.id}
                   video={version}
                   materials={editing.materials}
                   onDirty={setHasUnsavedEdit}
                   onSaved={refresh}
-                  readOnly={version.id !== editing.video?.id || !!pending}
+                  onBack={
+                    version ? undefined : () => setManualProjectId(undefined)
+                  }
+                  readOnly={version?.id !== editing.video?.id}
+                  locked={!!pending}
                 />
               </Suspense>
             ) : publicVideo ? (
@@ -270,6 +275,17 @@ export function ProjectPage({
             ) : (
               <section className="panel empty-preview">
                 <h2>Видео ещё не создано</h2>
+                {editing && (
+                  <div className="timeline-fields">
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => setManualProjectId(editing.id)}
+                    >
+                      Собрать вручную
+                    </button>
+                  </div>
+                )}
               </section>
             )}
             {editing && (

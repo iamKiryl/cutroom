@@ -22,8 +22,12 @@ export async function callCreateVideo(
   proposal: unknown,
 ) {
   const parsed = videoPlanSchema.safeParse(proposal);
+  const format = attempt.format ?? base?.plan.format ?? "9:16";
   if (!parsed.success)
     throw new GenerationError("Gemini вернул неверный монтажный план.");
+  if (parsed.data.format && parsed.data.format !== format)
+    throw new GenerationError("Монтажный план использует другой формат кадра.");
+  if (attempt.format) parsed.data.format = format;
   const server = new McpServer({ name: "cutroom", version: "1.0.0" });
   const client = new Client({ name: "cutroom-chat", version: "1.0.0" });
   const toolName = base ? "revise_video" : "create_video";

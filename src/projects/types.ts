@@ -1,4 +1,4 @@
-import type { ProjectVideo } from "../video/project-plan.ts";
+import type { FrameFormat, ProjectVideo } from "../video/project-plan.ts";
 
 export type Role = "user" | "admin";
 export type Viewer = { id: string; name: string; role: Role };
@@ -25,14 +25,15 @@ export type VideoAttempt = {
   baseVersionId: string | null;
   canRetry: boolean;
   brief: string;
-  materialIds: [string, string];
+  format?: FrameFormat;
+  materialIds: string[];
   status: "pending" | "succeeded" | "failed";
   error: string | null;
 };
 
 export type VideoVersion = ProjectVideo & {
   createdAt: number;
-  materialIds: [string, string];
+  materialIds: string[];
   parentId: string | null;
   source: "generated" | "edit" | "revision" | "restored";
 };

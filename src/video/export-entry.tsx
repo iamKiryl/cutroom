@@ -1,6 +1,11 @@
 import { Composition, registerRoot, staticFile } from "remotion";
 import { ProjectComposition } from "./ProjectPlayer";
-import { type EditablePlan, planDuration, projectVideo } from "./project-plan";
+import {
+  type EditablePlan,
+  frameDimensions,
+  planDuration,
+  projectVideo,
+} from "./project-plan";
 
 export const exportCompositionId = "ProjectVideo";
 
@@ -21,7 +26,8 @@ function Root() {
       {...projectVideo}
       defaultProps={{ plan: { scenes: [] }, files: {} }}
       calculateMetadata={({ props }) => ({
-        durationInFrames: planDuration(props.plan),
+        ...frameDimensions[props.plan.format ?? "9:16"],
+        durationInFrames: Math.max(1, planDuration(props.plan)),
       })}
     />
   );

@@ -21,6 +21,7 @@ export default function BriefInput({
   disabled: boolean;
 }) {
   const id = useId();
+  const menu = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const pendingCaret = useRef<{ value: string; position: number } | null>(null);
   const [caret, setCaret] = useState<number | null>(null);
@@ -38,6 +39,54 @@ export default function BriefInput({
     input.current?.focus();
     input.current?.setSelectionRange(pending.position, pending.position);
   }, [value]);
+
+  useLayoutEffect(() => {
+    const popup = menu.current;
+    const field = input.current;
+    if (!popup || !field || !command) return;
+    function place() {
+      if (!popup || !field) return;
+      const rect = field.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const top = (viewport?.offsetTop ?? 0) + 8;
+      const bottom = top + (viewport?.height ?? window.innerHeight) - 16;
+      const below = bottom - rect.bottom - 4;
+      const above = rect.top - top - 4;
+      const useBelow =
+        below >= Math.min(240, popup.scrollHeight + 2) || below >= above;
+      const height = Math.min(
+        240,
+        Math.max(Math.min(96, bottom - top), useBelow ? below : above),
+      );
+      popup.style.maxHeight = `${height}px`;
+      popup.style.width = `${Math.min(rect.width, (viewport?.width ?? window.innerWidth) - 16)}px`;
+      const left = (viewport?.offsetLeft ?? 0) + 8;
+      popup.style.left = `${Math.max(left, Math.min(rect.left, left + (viewport?.width ?? window.innerWidth) - 16 - popup.offsetWidth))}px`;
+      popup.style.top = `${Math.max(top, Math.min(useBelow ? rect.bottom + 4 : rect.top - popup.offsetHeight - 4, bottom - popup.offsetHeight))}px`;
+    }
+    place();
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    window.visualViewport?.addEventListener("resize", place);
+    window.visualViewport?.addEventListener("scroll", place);
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+      window.visualViewport?.removeEventListener("resize", place);
+      window.visualViewport?.removeEventListener("scroll", place);
+    };
+  });
+
+  useLayoutEffect(() => {
+    const popup = menu.current;
+    const option = popup?.querySelector('[aria-current="true"]');
+    if (!popup || !option) return;
+    const visible = popup.getBoundingClientRect();
+    const item = option.getBoundingClientRect();
+    if (item.top < visible.top) popup.scrollTop += item.top - visible.top - 6;
+    else if (item.bottom > visible.bottom)
+      popup.scrollTop += item.bottom - visible.bottom + 6;
+  });
 
   function showAt(index: number) {
     setCaret(index);
@@ -111,7 +160,7 @@ export default function BriefInput({
         Введите /, чтобы выбрать эффект.
       </p>
       {command && (
-        <div className="slash-effects" id={`${id}-effects`}>
+        <div ref={menu} className="slash-effects" id={`${id}-effects`}>
           {matches.length ? (
             <ul aria-label="Доступные эффекты">
               {matches.map(({ kind, label, example }, index) => (

@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import { frameFormat } from "../video/project-schema.ts";
 import { callCreateVideo } from "./create-video.ts";
+import { withEffectTools } from "./effect-tools.ts";
 import {
   createGeminiPlanner,
   GenerationError,
@@ -20,6 +22,7 @@ const submission = z.union([
     ...requestFields,
     materialIds: z.tuple([z.uuid(), z.uuid()]).refine(([a, b]) => a !== b),
   }),
+  z.strictObject({ ...requestFields, format: frameFormat }),
   z.strictObject({ ...requestFields, baseVersionId: z.uuid() }),
 ]);
 
@@ -40,13 +43,16 @@ export function createVideoChat(
         status: 400,
         body: {
           error:
-            "Введите бриф до 2000 символов и выберите два разных изображения.",
+            "Введите бриф до 2000 символов и выберите формат либо два разных изображения.",
         },
       };
     const { brief, submissionId } = parsed.data;
     const input = parsed.data;
     const selectImage = db.prepare(
       "SELECT id, bytes FROM materials WHERE project_id = ? AND id = ?",
+    );
+    const hasMaterial = db.prepare(
+      "SELECT 1 FROM materials WHERE project_id = ? AND id = ?",
     );
     const deadline = Date.now() + timeoutMs;
 
@@ -69,8 +75,13 @@ export function createVideoChat(
         "baseVersionId" in input
           ? readVersion(db, projectId, input.baseVersionId)
           : undefined;
+      const format = "format" in input ? input.format : base?.plan.format;
       const materialIds =
-        "materialIds" in input ? input.materialIds : base?.materialIds;
+        "materialIds" in input
+          ? input.materialIds
+          : "format" in input
+            ? []
+            : base?.materialIds;
       if (!materialIds)
         return { status: 404, body: { error: "Версия не найдена." } };
       const images: SourceImage[] = [];
@@ -84,8 +95,8 @@ export function createVideoChat(
         images.push(image);
       }
       db.prepare(`
-          INSERT INTO video_attempts(project_id, submission_id, brief, material_ids, status, deadline, request_base)
-          VALUES (?, ?, ?, ?, 'pending', ?, ?)
+          INSERT INTO video_attempts(project_id, submission_id, brief, material_ids, status, deadline, request_base, request_format)
+          VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)
         `).run(
         projectId,
         submissionId,
@@ -93,12 +104,14 @@ export function createVideoChat(
         JSON.stringify(materialIds),
         deadline,
         base?.id ?? "",
+        format ?? null,
       );
       return {
         status: 202,
         body: {
           brief,
           materialIds,
+          ...(format ? { format } : {}),
           submissionId,
           baseVersionId: base?.id ?? null,
           canRetry: true,
@@ -120,11 +133,21 @@ export function createVideoChat(
       timer.unref();
       void (async () => {
         try {
-          const proposal = await planner(
-            brief,
-            reserved.images,
-            controller.signal,
-            reserved.base?.plan,
+          const proposal = await withEffectTools(
+            authorize,
+            (id) =>
+              attempt.materialIds.includes(id) &&
+              Boolean(hasMaterial.get(projectId, id)),
+            (tools) =>
+              planner(
+                brief,
+                reserved.images,
+                controller.signal,
+                reserved.base?.plan,
+                tools,
+                attempt.format,
+              ),
+            !attempt.materialIds.length,
           );
           await callCreateVideo(
             { db, projectId, attempt, authorize, base: reserved.base },

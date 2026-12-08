@@ -9,6 +9,23 @@ export const projectVideo = {
 };
 export type VideoPlan = z.infer<typeof videoPlanSchema>;
 export type EditablePlan = z.infer<typeof editablePlanSchema>;
+export type FrameFormat = NonNullable<EditablePlan["format"]>;
+export const frameDimensions = {
+  "9:16": { width: 1080, height: 1920 },
+  "16:9": { width: 1920, height: 1080 },
+  "1:1": { width: 1080, height: 1080 },
+} satisfies Record<FrameFormat, { width: number; height: number }>;
+
+export function planMaterials(plan: EditablePlan) {
+  return [
+    ...new Set(
+      plan.scenes.flatMap(({ materialId }) =>
+        materialId === null ? [] : [materialId],
+      ),
+    ),
+  ];
+}
+
 export type Scene = EditablePlan["scenes"][number];
 export type Action = Scene["actions"][number];
 export type CursorPoint = NonNullable<Action["path"]>[number];
@@ -17,6 +34,7 @@ export type ProjectVideo = { id: string; plan: VideoPlan; revision: number };
 
 export function editPlan(plan: VideoPlan): EditablePlan {
   return {
+    ...(plan.format ? { format: plan.format } : {}),
     scenes: plan.scenes.map((scene, index) => {
       if ("actions" in scene) return scene;
       const { materialId, durationInFrames, zoom, highlight, fadeIn } = scene;
@@ -55,7 +73,21 @@ export function planIssue(
   materialIds: readonly string[],
   generated = false,
 ) {
-  const used = new Set(plan.scenes.map(({ materialId }) => materialId));
+  const used = new Set(planMaterials(plan));
+  const ids = new Set<string>();
+  if (plan.scenes.length < 1 || plan.scenes.length > 10)
+    return "Добавьте от одной до десяти сцен.";
+  for (const scene of plan.scenes) {
+    if (scene.id && ids.has(scene.id))
+      return "ID сцен должны быть уникальными.";
+    if (scene.id) ids.add(scene.id);
+    if (scene.materialId === null) {
+      if (materialIds.length)
+        return "Графические сцены доступны в ролике без материалов.";
+      if (!scene.id || !scene.graphic?.title.trim())
+        return "Укажите заголовок графической сцены.";
+    } else if (scene.graphic) return "У сцены может быть только один источник.";
+  }
   if (
     used.size !== materialIds.length ||
     materialIds.some((id) => !used.has(id))
@@ -74,36 +106,46 @@ export function planIssue(
     )
       return `Укажите длительность сцены ${index + 1}.`;
     for (const action of scene.actions) {
-      if (!action.enabled) continue;
-      if (
-        action.endFrame <= action.startFrame ||
-        action.endFrame > scene.durationInFrames
-      )
-        return `Поправьте время эффекта в сцене ${index + 1} или отключите его.`;
-      const { area, kind, text, count, path } = action;
-      if (kind === "move_cursor") {
-        if (!path || path.length < 2 || action.endFrame - action.startFrame < 2)
-          return `Укажите минимум две точки и два кадра для маршрута в сцене ${index + 1}.`;
-        if (path.every(({ x, y }) => x === path[0].x && y === path[0].y))
-          return `Укажите разные точки маршрута в сцене ${index + 1}.`;
-        continue;
-      }
-      if (
-        area &&
-        (area.width <= 0 ||
-          area.height <= 0 ||
-          area.x + area.width > 1 + Number.EPSILON ||
-          area.y + area.height > 1 + Number.EPSILON)
-      )
-        return `Цель эффекта выходит за границы изображения в сцене ${index + 1}.`;
-      if (
-        (kind !== "fade_in" && kind !== "zoom" && !area) ||
-        (kind === "type_text" && !text) ||
-        (kind === "reveal" && count === null)
-      )
-        return `Не заполнены параметры эффекта в сцене ${index + 1}.`;
+      const issue = actionIssue(action, scene.durationInFrames, index);
+      if (issue) return issue;
     }
   }
+  return null;
+}
+
+export function actionIssue(
+  action: Action,
+  durationInFrames: number,
+  index = 0,
+) {
+  if (!action.enabled) return null;
+  if (
+    action.endFrame <= action.startFrame ||
+    action.endFrame > durationInFrames
+  )
+    return `Поправьте время эффекта в сцене ${index + 1} или отключите его.`;
+  const { area, kind, text, count, path } = action;
+  if (kind === "move_cursor") {
+    if (!path || path.length < 2 || action.endFrame - action.startFrame < 2)
+      return `Укажите минимум две точки и два кадра для маршрута в сцене ${index + 1}.`;
+    if (path.every(({ x, y }) => x === path[0].x && y === path[0].y))
+      return `Укажите разные точки маршрута в сцене ${index + 1}.`;
+    return null;
+  }
+  if (
+    area &&
+    (area.width <= 0 ||
+      area.height <= 0 ||
+      area.x + area.width > 1 + Number.EPSILON ||
+      area.y + area.height > 1 + Number.EPSILON)
+  )
+    return `Цель эффекта выходит за границы кадра в сцене ${index + 1}.`;
+  if (
+    (kind !== "fade_in" && kind !== "zoom" && !area) ||
+    (kind === "type_text" && !text) ||
+    (kind === "reveal" && count === null)
+  )
+    return `Не заполнены параметры эффекта в сцене ${index + 1}.`;
   return null;
 }
 

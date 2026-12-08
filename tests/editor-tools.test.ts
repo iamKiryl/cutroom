@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import {
+  appendEffect,
   effectCommand,
   insertEffect,
   matchingEffects,
@@ -124,8 +125,8 @@ test("slash commands filter effects and replace a word without eating the rest o
   assert.equal(match.kind, "type_text");
   const replacement = insertEffect(text, command, match.label);
   assert.deepEqual(replacement, {
-    value: "До Печать. После",
-    caret: "До Печать".length,
+    value: "До печать. После",
+    caret: "До печать".length,
   });
   assert.equal(
     effectCommand(
@@ -136,4 +137,13 @@ test("slash commands filter effects and replace a word without eating the rest o
   );
   assert.equal(effectCommand("Текст\n/", 7)?.query, "");
   assert.ok(matchingEffects("кур").some((item) => item.kind === "move_cursor"));
+});
+
+test("catalog insertion lowercases the effect and leaves the existing text intact", () => {
+  assert.equal(
+    appendEffect("Заголовок ", "Клик курсором"),
+    "Заголовок клик курсором",
+  );
+  const full = "a".repeat(2000);
+  assert.equal(appendEffect(full, "Печать"), full);
 });

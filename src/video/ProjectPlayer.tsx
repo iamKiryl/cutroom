@@ -3,9 +3,11 @@ import { type Ref, useEffect, useMemo, useState } from "react";
 import {
   AbsoluteFill,
   Img,
+  interpolate,
   Series,
   useCurrentFrame,
   useDelayRender,
+  useVideoConfig,
 } from "remotion";
 import type { Material } from "../projects/types";
 import {
@@ -13,6 +15,7 @@ import {
   type Area,
   type CursorPoint,
   type EditablePlan,
+  frameDimensions,
   planDuration,
   projectVideo,
   type Scene,
@@ -51,10 +54,12 @@ function ImageScene({
   target,
 }: {
   scene: Scene;
-  url: string;
+  url?: string;
   target?: Target;
 }) {
   const frame = useCurrentFrame();
+  const { width, height } = useVideoConfig();
+  const graphic = scene.graphic;
   const [size, setSize] = useState<{ width: number; height: number }>();
   const [source, setSource] = useState<HTMLImageElement>();
   const needsSampler =
@@ -72,12 +77,7 @@ function ImageScene({
       ),
     [sample, scene.actions],
   );
-  const scale = size
-    ? Math.min(
-        projectVideo.width / size.width,
-        projectVideo.height / size.height,
-      )
-    : 1;
+  const scale = size ? Math.min(width / size.width, height / size.height) : 1;
   const zoom = scene.actions.reduce<Action | undefined>((latest, action) => {
     if (action.kind !== "zoom" || !action.enabled || action.startFrame > frame)
       return latest;
@@ -91,11 +91,11 @@ function ImageScene({
   const fade = scene.actions.find(
     (action) => action.kind === "fade_in" && isActive(action, frame),
   );
-  const imageHeight = size ? size.height * scale : projectVideo.height;
-  const imageWidth = size ? size.width * scale : projectVideo.width;
+  const imageHeight = size ? size.height * scale : height;
+  const imageWidth = size ? size.width * scale : width;
   return (
     <AbsoluteFill
-      data-material={scene.materialId}
+      data-material={scene.materialId ?? undefined}
       style={{
         background: "#121916",
         justifyContent: "center",
@@ -111,23 +111,29 @@ function ImageScene({
           transformOrigin: origin,
         }}
       >
-        <Img
-          src={url}
-          onLoad={(event) => {
-            setSource(event.currentTarget);
-            setSize({
-              width: event.currentTarget.naturalWidth,
-              height: event.currentTarget.naturalHeight,
-            });
-          }}
-          style={{
-            width: "100%",
-            height: "100%",
-            objectFit: "contain",
-            display: "block",
-          }}
-        />
-        {size &&
+        {graphic ? (
+          <GraphicContent graphic={graphic} />
+        ) : (
+          url && (
+            <Img
+              src={url}
+              onLoad={(event) => {
+                setSource(event.currentTarget);
+                setSize({
+                  width: event.currentTarget.naturalWidth,
+                  height: event.currentTarget.naturalHeight,
+                });
+              }}
+              style={{
+                width: "100%",
+                height: "100%",
+                objectFit: "contain",
+                display: "block",
+              }}
+            />
+          )
+        )}
+        {(size || graphic) &&
           !target &&
           sceneActions(scene).map(({ effect, key }, index) => (
             <SceneEffect
@@ -162,10 +168,10 @@ function ImageScene({
             }}
           />
         )}
-        {size && target?.mode === "area" && (
+        {(size || graphic) && target?.mode === "area" && (
           <TargetPicker action={target.action} apply={target.apply} />
         )}
-        {size && target?.mode === "path" && (
+        {(size || graphic) && target?.mode === "path" && (
           <PathPicker
             points={target.points}
             add={target.add}
@@ -179,6 +185,116 @@ function ImageScene({
       {fade && !target && <FadeOverlay action={fade} frame={frame} />}
     </AbsoluteFill>
   );
+}
+
+function GraphicContent({
+  graphic,
+}: {
+  graphic: NonNullable<Scene["graphic"]>;
+}) {
+  const frame = useCurrentFrame();
+  const { width, height, durationInFrames } = useVideoConfig();
+  const unit = Math.min(width, height);
+  const enter =
+    durationInFrames < 3
+      ? 1
+      : interpolate(frame, [0, Math.min(12, durationInFrames - 1)], [0, 1], {
+          extrapolateRight: "clamp",
+        });
+  const foreground =
+    contrast("#ffffff", graphic.background) >=
+    contrast("#10161c", graphic.background)
+      ? "#ffffff"
+      : "#10161c";
+  return (
+    <AbsoluteFill
+      style={{
+        background: graphic.background,
+        color: foreground,
+        padding: unit * 0.095,
+        justifyContent:
+          graphic.placement === "start"
+            ? "flex-start"
+            : graphic.placement === "end"
+              ? "flex-end"
+              : "center",
+        fontFamily: "system-ui, sans-serif",
+        overflow: "hidden",
+      }}
+    >
+      <div
+        style={{
+          transform: `translateY(${(1 - enter) * unit * 0.025}px)`,
+          opacity: 0.88 + enter * 0.12,
+        }}
+      >
+        {graphic.template !== "title" && (
+          <div
+            style={{
+              width: unit * 0.11,
+              height: unit * 0.012,
+              marginBottom: unit * 0.035,
+              background: "currentColor",
+            }}
+          />
+        )}
+        <div
+          style={{
+            fontSize:
+              unit *
+              Math.min(
+                graphic.template === "title" ? 0.12 : 0.095,
+                0.5 / Math.sqrt(Math.max(graphic.title.length, 1)),
+              ),
+            overflowWrap: "anywhere",
+            lineHeight: 1.12,
+            fontWeight: 800,
+            whiteSpace: "normal",
+          }}
+        >
+          {graphic.title}
+        </div>
+        {graphic.subtitle && (
+          <div
+            style={{
+              marginTop: unit * 0.035,
+              fontSize: unit * 0.039,
+              lineHeight: 1.22,
+              overflowWrap: "anywhere",
+              whiteSpace: "normal",
+            }}
+          >
+            {graphic.subtitle}
+          </div>
+        )}
+        {graphic.template === "cta" && (
+          <div
+            style={{
+              width: "42%",
+              height: unit * 0.005,
+              marginTop: unit * 0.04,
+              background: "currentColor",
+            }}
+          />
+        )}
+      </div>
+    </AbsoluteFill>
+  );
+}
+
+function contrast(first: string, second: string) {
+  function luminance(hex: string) {
+    const channels = [1, 3, 5].map((index) => {
+      const value = Number.parseInt(hex.slice(index, index + 2), 16) / 255;
+      return value <= 0.04045
+        ? value / 12.92
+        : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  }
+  const a = luminance(first),
+    b = luminance(second);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
 export function ProjectComposition({ plan, urls, target }: Props) {
@@ -229,12 +345,14 @@ export function ProjectComposition({ plan, urls, target }: Props) {
         start += scene.durationInFrames;
         return (
           <Series.Sequence
-            key={firstFrame}
+            key={scene.id ?? firstFrame}
             durationInFrames={scene.durationInFrames}
           >
             <ImageScene
               scene={scene}
-              url={urls[scene.materialId]}
+              url={
+                scene.materialId === null ? undefined : urls[scene.materialId]
+              }
               target={target?.scene === index ? target : undefined}
             />
           </Series.Sequence>
@@ -265,14 +383,14 @@ export default function ProjectPlayer({
         ref={player}
         component={ProjectComposition}
         inputProps={{ plan, urls, target }}
-        compositionWidth={projectVideo.width}
-        compositionHeight={projectVideo.height}
-        durationInFrames={planDuration(plan)}
+        compositionWidth={frameDimensions[plan.format ?? "9:16"].width}
+        compositionHeight={frameDimensions[plan.format ?? "9:16"].height}
+        durationInFrames={Math.max(1, planDuration(plan))}
         fps={projectVideo.fps}
         controls={!target}
         clickToPlay={!target}
         spaceKeyToPlayOrPause={!target}
-        style={{ width: "min(100%, 320px)" }}
+        style={{ width: "min(100%, var(--preview-width, 320px))" }}
       />
     </div>
   );
