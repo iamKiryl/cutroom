@@ -1,0 +1,388 @@
+import { useState } from "react";
+import {
+  createLayer,
+  type Layer,
+  type LayerKind,
+  layerNames,
+  layerSchema,
+  motions,
+} from "../video/layers";
+import type { Material } from "./types";
+
+export function LayerInspector({
+  layers,
+  selected,
+  select,
+  commit,
+  materials,
+}: {
+  layers: Layer[];
+  selected?: string;
+  select: (id?: string) => void;
+  commit: (next: Layer[]) => void;
+  materials: Material[];
+}) {
+  const [adding, setAdding] = useState(false);
+  const index = layers.findIndex((l) => l.id === selected);
+  const layer = layers[index];
+  const full = layers.length >= 30;
+  function add(kind: LayerKind, assetId?: string) {
+    const next = createLayer(kind, assetId);
+    commit([...layers, next]);
+    select(next.id);
+    setAdding(false);
+  }
+  function patch(changes: Partial<Layer>) {
+    commit(layers.map((l) => (l === layer ? { ...l, ...changes } : l)));
+  }
+  function reorder(offset: number) {
+    const next = [...layers];
+    next.splice(index, 1);
+    next.splice(index + offset, 0, layer);
+    commit(next);
+  }
+  function number(
+    label: string,
+    key:
+      | "x"
+      | "y"
+      | "width"
+      | "height"
+      | "angle"
+      | "size"
+      | "radius"
+      | "opacity"
+      | "start"
+      | "end"
+      | "fadeIn"
+      | "fadeOut"
+      | "repeat"
+      | "dx"
+      | "dy"
+      | "playAt",
+    fallback = 0,
+    min = 0,
+    max = 100,
+  ) {
+    return (
+      <label>
+        {label}
+        <input
+          type="number"
+          step={key === "repeat" ? 1 : 0.1}
+          min={min}
+          max={max}
+          key={layer.id + key + String(layer[key])}
+          defaultValue={layer[key] ?? fallback}
+          onBlur={(e) => {
+            const n = e.currentTarget.valueAsNumber;
+            if (
+              Number.isFinite(n) &&
+              n >= min &&
+              n <= max &&
+              (key !== "repeat" || Number.isInteger(n))
+            ) {
+              if (n !== (layer[key] ?? fallback)) patch({ [key]: n });
+            } else e.currentTarget.value = String(layer[key] ?? fallback);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+          }}
+        />
+      </label>
+    );
+  }
+  return (
+    <div className="layers">
+      <div className="layer-heading">
+        <strong>Слои · {layers.length}</strong>
+        {layers.length > 0 && (
+          <button
+            type="button"
+            aria-expanded={adding}
+            disabled={full}
+            onClick={() => setAdding(!adding)}
+          >
+            ＋ Объект
+          </button>
+        )}
+      </div>
+      {(adding || !layers.length) && !full && (
+        <div className="insert-grid">
+          {(Object.keys(layerNames) as LayerKind[])
+            .filter((k) => k !== "image")
+            .map((kind) => (
+              <button type="button" key={kind} onClick={() => add(kind)}>
+                {layerNames[kind]}
+              </button>
+            ))}
+          {materials.length > 0 ? (
+            <select
+              aria-label="Добавить изображение"
+              value=""
+              onChange={(e) => add("image", e.currentTarget.value)}
+            >
+              <option value="" disabled>
+                Изображение…
+              </option>
+              {materials.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <small>Изображения можно загрузить во вкладке «Материалы».</small>
+          )}
+        </div>
+      )}
+      {layers.length > 0 && (
+        <div className="layer-list">
+          {layers
+            .slice()
+            .reverse()
+            .map((l) => (
+              <button
+                type="button"
+                key={l.id}
+                aria-pressed={selected === l.id}
+                onClick={() => select(l.id === selected ? undefined : l.id)}
+              >
+                <span style={{ background: l.color }} />
+                {l.name || layerNames[l.kind]}
+                {l.hidden ? " · скрыт" : ""}
+                {l.locked ? " · заблокирован" : ""}
+                {l.group ? " · группа" : ""}
+              </button>
+            ))}
+        </div>
+      )}
+      {layer && (
+        <>
+          <div className="layer-heading">
+            <button
+              type="button"
+              aria-pressed={!!layer.hidden}
+              onClick={() => patch({ hidden: !layer.hidden })}
+            >
+              {layer.hidden ? "Показать" : "Скрыть"}
+            </button>
+            <button
+              type="button"
+              aria-pressed={!!layer.locked}
+              onClick={() => patch({ locked: !layer.locked })}
+            >
+              {layer.locked ? "Разблокировать" : "Закрепить"}
+            </button>
+          </div>
+          <fieldset disabled={layer.locked} className="layer-props">
+            {["text", "player", "icon"].includes(layer.kind) && (
+              <label>
+                {layer.kind === "player" ? "Название трека" : "Текст объекта"}
+                <input
+                  id="layer-text"
+                  value={layer.text}
+                  maxLength={220}
+                  onChange={(e) => patch({ text: e.currentTarget.value })}
+                />
+              </label>
+            )}
+            {layer.kind === "image" ? (
+              <label>
+                Вписывание
+                <select
+                  value={layer.fit ?? "contain"}
+                  onChange={(e) =>
+                    patch({
+                      fit:
+                        e.currentTarget.value === "cover" ? "cover" : "contain",
+                    })
+                  }
+                >
+                  <option value="contain">Целиком</option>
+                  <option value="cover">Заполнить</option>
+                </select>
+              </label>
+            ) : (
+              <label>
+                Цвет объекта
+                <input
+                  type="color"
+                  value={layer.color}
+                  onChange={(e) => patch({ color: e.currentTarget.value })}
+                />
+              </label>
+            )}
+            <div className="prop-grid">
+              {number("Ширина, %", "width", 1, 1)}
+              {number("Высота, %", "height", 1, 1)}
+              {(layer.kind === "text" || layer.kind === "icon") &&
+                number("Кегль, %", "size", 7, 1, 30)}
+              {layer.kind === "rect" && number("Скругление, %", "radius")}
+              {layer.kind === "player" && number("Старт, %", "playAt", 20)}
+              {layer.kind === "text" && (
+                <label>
+                  Шрифт
+                  <select
+                    value={layer.font ?? "sans"}
+                    onChange={(e) =>
+                      patch({
+                        font: layerSchema.shape.font.parse(
+                          e.currentTarget.value,
+                        ),
+                      })
+                    }
+                  >
+                    <option value="sans">Roboto</option>
+                    <option value="serif">Noto Serif</option>
+                    <option value="mono">Mono</option>
+                  </select>
+                </label>
+              )}
+            </div>
+            <details>
+              <summary>Анимация</summary>
+              <label>
+                Движение
+                <select
+                  value={layer.motion ?? "none"}
+                  onChange={(e) =>
+                    patch({
+                      motion: layerSchema.shape.motion.parse(
+                        e.currentTarget.value,
+                      ),
+                    })
+                  }
+                >
+                  {Object.entries(motions)
+                    .filter(([k]) => k !== "type" || layer.kind === "text")
+                    .map(([key, title]) => (
+                      <option key={key} value={key}>
+                        {title}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <div className="prop-grid">
+                {number("Начало, %", "start")}
+                {number("Конец, %", "end", 100)}
+                {number("Появление, %", "fadeIn")}
+                {number("Затухание, %", "fadeOut")}
+                {layer.motion === "move" && (
+                  <>
+                    {number("Сдвиг X, %", "dx", 15, -100)}
+                    {number("Сдвиг Y, %", "dy", 0, -100)}
+                  </>
+                )}
+                {layer.motion &&
+                  layer.motion !== "none" &&
+                  number("Повторы", "repeat", 1, 1, 20)}
+              </div>
+              <small>
+                Начало и конец — доли сцены. Переходы — доли времени объекта.
+              </small>
+            </details>
+            <details>
+              <summary>Положение и слой</summary>
+              <label>
+                Имя слоя
+                <input
+                  maxLength={80}
+                  value={layer.name}
+                  onChange={(e) => patch({ name: e.currentTarget.value })}
+                />
+              </label>
+              <div className="prop-grid">
+                {number("X, %", "x")}
+                {number("Y, %", "y")}
+                {number("Угол, °", "angle", 0, -360, 360)}
+                {number("Видимость, %", "opacity", 100)}
+              </div>
+              <div className="timeline-fields">
+                <button
+                  type="button"
+                  disabled={index === layers.length - 1}
+                  onClick={() => reorder(1)}
+                >
+                  Выше
+                </button>
+                <button
+                  type="button"
+                  disabled={!index}
+                  onClick={() => reorder(-1)}
+                >
+                  Ниже
+                </button>
+              </div>
+              {layer.group ? (
+                <button
+                  type="button"
+                  onClick={() => patch({ group: undefined })}
+                >
+                  Убрать из группы
+                </button>
+              ) : (
+                <label>
+                  Перемещать вместе
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const other = layers.find(
+                        (l) => l.id === e.currentTarget.value,
+                      );
+                      if (!other) return;
+                      const group = other.group ?? crypto.randomUUID();
+                      commit(
+                        layers.map((l) =>
+                          l === other || l === layer ? { ...l, group } : l,
+                        ),
+                      );
+                    }}
+                  >
+                    <option value="">Выбрать слой…</option>
+                    {layers
+                      .filter((l) => l !== layer && !l.locked)
+                      .map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
+            </details>
+            <div className="timeline-fields">
+              <button
+                type="button"
+                disabled={full}
+                onClick={() => {
+                  const copy = {
+                    ...layer,
+                    id: crypto.randomUUID(),
+                    group: undefined,
+                    x: Math.min(100 - layer.width, layer.x + 3),
+                    y: Math.min(100 - layer.height, layer.y + 3),
+                  };
+                  commit([...layers, copy]);
+                  select(copy.id);
+                }}
+              >
+                Дублировать
+              </button>
+              <button
+                className="danger"
+                type="button"
+                onClick={() => {
+                  commit(layers.filter((l) => l !== layer));
+                  select();
+                }}
+              >
+                Удалить объект
+              </button>
+            </div>
+          </fieldset>
+        </>
+      )}
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
-[hidden],
+body .studio [hidden],
 body:has(.studio) .site-header {
-  display: none !important;
+  display: none;
 }
 .studio {
   height: 100dvh;
@@ -217,7 +217,7 @@ body:has(.studio) .site-header {
   left: 8px;
   z-index: 3;
 }
-.studio .editor-preview:has(.return-project:not([hidden])) .preview {
+.studio .editor-preview:where(:has(.return-project:not([hidden]))) .preview {
   padding-top: 42px;
   --preview-height: calc(100cqh - 60px);
 }
@@ -361,4 +361,78 @@ body:has(.studio) .site-header {
     padding: 6px;
     --preview-height: calc(100cqh - 12px);
   }
+}
+
+.layers,
+.layer-props,
+.layer-props details[open] {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.layer-heading,
+.layer-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.layer-list {
+  display: grid;
+  gap: 2px;
+  max-height: 116px;
+  overflow: auto;
+}
+.layer-list button {
+  justify-content: flex-start;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.layer-list button span {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+.prop-grid,
+.insert-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.studio .insert-grid button:not(:disabled) {
+  background: var(--control);
+  text-align: left;
+  color: var(--text);
+  font-size: 12px;
+  padding: 8px;
+}
+.insert-grid small,
+.insert-grid select {
+  grid-column: 1 / -1;
+}
+.layers small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.layer-props summary {
+  font-weight: 550;
+  cursor: pointer;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.studio .layer-props details label {
+  margin-bottom: 6px;
+}
+.inspector-scroll > .timeline-fields {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 12px;
+}
+.studio .layer-props input[type="color"] {
+  padding: 2px;
+}
+.studio .timeline-item[aria-pressed="true"] {
+  border-color: var(--accent);
 }

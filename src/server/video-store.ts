@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { VideoAttempt } from "../projects/types.ts";
 import { type ProjectVideo, planIssue } from "../video/project-plan.ts";
 import { editablePlanSchema } from "../video/project-schema.ts";
+import { validLayerAssets } from "./materials.ts";
 import { writeTransaction } from "./transaction.ts";
 import {
   createVersionTables,
@@ -146,6 +147,11 @@ export function saveVideoEdit(
         body: {
           error: "Ролик изменился. Обновите страницу перед сохранением.",
         },
+      };
+    if (!validLayerAssets(db, projectId, plan))
+      return {
+        status: 400,
+        body: { error: "Изображение недоступно в проекте." },
       };
     const issue = planIssue(plan, saved?.materialIds ?? []);
     if (issue) return { status: 400, body: { error: issue } };

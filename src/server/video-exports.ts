@@ -4,6 +4,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { VideoExport } from "../projects/types.ts";
+import { layerAssets } from "../video/layers.ts";
 import { editPlan } from "../video/project-plan.ts";
 import { type RenderVideo, renderVideo } from "./render-video.ts";
 import { writeTransaction } from "./transaction.ts";
@@ -163,7 +164,12 @@ export function createVideoExports(
             const select = db.prepare(
               "SELECT id, mime, bytes FROM materials WHERE project_id = ? AND id = ?",
             );
-            const images = version.materialIds.map(
+            const images = [
+              ...new Set([
+                ...version.materialIds,
+                ...layerAssets(version.plan),
+              ]),
+            ].map(
               (id) =>
                 select.get(projectId, id) as
                   | Parameters<RenderVideo>[1][number]

@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { layerIssue } from "./layers.ts";
 import type { editablePlanSchema, videoPlanSchema } from "./project-schema.ts";
 
 export const projectVideo = {
@@ -84,8 +85,14 @@ export function planIssue(
     if (scene.materialId === null) {
       if (materialIds.length)
         return "Графические сцены доступны в ролике без материалов.";
-      if (!scene.id || !scene.graphic?.title.trim())
+      if (
+        !scene.id ||
+        !scene.graphic ||
+        (scene.graphic.template !== "blank" && !scene.graphic.title.trim())
+      )
         return "Укажите заголовок графической сцены.";
+      const issue = layerIssue(scene.graphic.layers ?? []);
+      if (issue) return issue;
     } else if (scene.graphic) return "У сцены может быть только один источник.";
   }
   if (

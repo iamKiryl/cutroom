@@ -271,11 +271,9 @@ export function ProjectPage({
         </header>
       )}
       {!studio && (
-        <>
-          <a className="back" href="/">
-            ← Все проекты
-          </a>
-        </>
+        <a className="back" href="/">
+          ← Все проекты
+        </a>
       )}
       {error && <p role="alert">{error}</p>}
       {!project && !error && <p role="status">Загрузка проекта…</p>}

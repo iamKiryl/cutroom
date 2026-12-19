@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { layerSchema } from "./layers.ts";
 import { cursorPointLimit, effectKinds } from "./project-effects.ts";
 
 const coordinate = z.number().min(0).max(1);
@@ -48,7 +49,8 @@ export const actionSchema = z.strictObject({
 });
 export const frameFormat = z.enum(["9:16", "16:9", "1:1"]);
 export const graphicSchema = z.strictObject({
-  template: z.enum(["title", "statement", "cta"]),
+  template: z.enum(["title", "statement", "cta", "blank"]),
+  layers: z.array(layerSchema).max(30).optional(),
   title: z.string().max(120),
   subtitle: z.string().max(220),
   background: z.string().regex(/^#[0-9a-f]{6}$/i),

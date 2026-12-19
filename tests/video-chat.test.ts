@@ -15,6 +15,7 @@ import { createGeminiPlanner } from "../src/server/gemini.ts";
 import { displayMaterialName } from "../src/server/materials.ts";
 import { openStore } from "../src/server/store.ts";
 import { readVideoState } from "../src/server/video-store.ts";
+import { createLayer } from "../src/video/layers.ts";
 import {
   type EditablePlan,
   editPlan,
@@ -1297,4 +1298,48 @@ test("text brief uses existing Gemini adapter without inline images and deduplic
     format: "16:9",
     scenes: [{ ...scene, materialId: null }],
   });
+});
+
+test("graphic image layers require a local asset and protect it in version history", async (t) => {
+  const f = await fixture(t, {});
+  const scene = titleScene("Фото", 90);
+  const save = (assetId: string) =>
+    f.request(
+      "/workspace/project/video",
+      f.owner,
+      {
+        videoId: null,
+        revision: 0,
+        plan: {
+          scenes: [
+            {
+              ...scene,
+              graphic: {
+                ...scene.graphic,
+                layers: [createLayer("image", assetId)],
+              },
+            },
+          ],
+        },
+      },
+      "PATCH",
+    );
+  assert.equal((await save(f.foreignId)).status, 400);
+  assert.equal((await save(f.materialIds[0])).status, 200);
+  const workspace = await f.workspace();
+  assert.equal(
+    workspace.materials.find((m) => m.id === f.materialIds[0])?.usage,
+    "saved",
+  );
+  assert.equal(
+    (
+      await f.request(
+        `/workspace/project/materials/${f.materialIds[0]}`,
+        f.owner,
+        undefined,
+        "DELETE",
+      )
+    ).status,
+    409,
+  );
 });

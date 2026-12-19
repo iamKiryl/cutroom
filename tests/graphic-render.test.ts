@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { getVideoMetadata } from "@remotion/renderer";
 import sharp from "sharp";
 import { renderVideo } from "../src/server/render-video.ts";
+import { createLayer } from "../src/video/layers.ts";
 import type { FrameFormat } from "../src/video/project-plan.ts";
 
 test("graphic scenes export matching MP4 and poster in all three frame formats", {
@@ -33,6 +34,19 @@ test("graphic scenes export matching MP4 and poster in all three frame formats",
             actions: [],
             graphic: {
               template: "title",
+              layers: [
+                {
+                  ...createLayer("rect"),
+                  x: 8,
+                  y: 8,
+                  width: 10,
+                  height: 6,
+                  color: "#ee3344",
+                  motion: "move",
+                  dx: 12,
+                },
+                { ...createLayer("player"), y: 76, height: 16 },
+              ],
               title:
                 "Создавайте короткие ролики из текста, уточняйте детали монтажа и сразу смотрите результат в Cutroom",
               subtitle: "Текст на первом кадре",
@@ -58,6 +72,13 @@ test("graphic scenes export matching MP4 and poster in all three frame formats",
       .removeAlpha()
       .raw()
       .toBuffer({ resolveWithObject: true });
+    const sample =
+      (Math.floor(height * 0.11) * width + Math.floor(width * 0.13)) *
+      info.channels;
+    assert.ok(
+      data[sample] > 200 && data[sample + 1] < 100,
+      "rendered graphic layer",
+    );
     let textPixels = 0;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
