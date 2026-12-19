@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseDialogue, sampleDialogue } from "./dialogue.ts";
 
 export const layerNames = {
   text: "Текст",
@@ -7,6 +8,7 @@ export const layerNames = {
   line: "Линия",
   icon: "Значок",
   image: "Изображение",
+  chat: "Переписка",
   player: "Ретроплеер",
   face: "Смайлик",
   record: "Пластинка",
@@ -46,6 +48,7 @@ export const layerSchema = z.strictObject({
     "line",
     "icon",
     "image",
+    "chat",
     "player",
     "face",
     "record",
@@ -78,6 +81,15 @@ export const layerSchema = z.strictObject({
   dy: z.number().min(-100).max(100).optional(),
   repeat: z.number().int().min(1).max(20).optional(),
   playAt: percent.optional(),
+  dialogue: z.string().max(4000).optional(),
+  theme: z.enum(["light", "dark", "glass"]).optional(),
+  typing: z.boolean().optional(),
+  emojiMotion: z.boolean().optional(),
+  flip: z.boolean().optional(),
+  incoming: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .optional(),
   expression: z.enum(["smile", "wink", "love", "wow"]).optional(),
   skin: z.enum(["silver", "night", "berry"]).optional(),
   bars: z.number().int().min(6).max(48).optional(),
@@ -92,15 +104,25 @@ export const layerSchema = z.strictObject({
 export type Layer = z.infer<typeof layerSchema>;
 export function createLayer(kind: LayerKind, assetId?: string): Layer {
   const width =
-    kind === "player"
-      ? 84
-      : kind === "text"
-        ? 76
-        : ["circle", "icon", "face", "record"].includes(kind)
-          ? 28
-          : 54;
+    kind === "chat"
+      ? 80
+      : kind === "player"
+        ? 84
+        : kind === "text"
+          ? 76
+          : ["circle", "icon", "face", "record"].includes(kind)
+            ? 28
+            : 54;
   const height =
-    kind === "line" ? 1 : kind === "text" ? 18 : kind === "player" ? 42 : 28;
+    kind === "chat"
+      ? 76
+      : kind === "line"
+        ? 1
+        : kind === "text"
+          ? 18
+          : kind === "player"
+            ? 42
+            : 28;
   return {
     id: crypto.randomUUID(),
     kind,
@@ -123,6 +145,9 @@ export function createLayer(kind: LayerKind, assetId?: string): Layer {
       kind === "player" ? "#83f5a6" : kind === "text" ? "#ffffff" : "#b6adff",
     radius: kind === "rect" ? 8 : 0,
     size: kind === "icon" ? 18 : 7,
+    ...(kind === "chat"
+      ? { dialogue: sampleDialogue, theme: "dark" as const, color: "#3968df" }
+      : {}),
     ...(kind === "face"
       ? {
           color: "#ffca44",
@@ -155,6 +180,11 @@ export function layerIssue(layers: Layer[]) {
   if (new Set(layers.map((l) => l.id)).size !== layers.length)
     return "Повторяется ID объекта.";
   for (const l of layers) {
+    if (l.kind === "chat") {
+      const { error } = parseDialogue(l.dialogue ?? "");
+      if (error) return error;
+    } else if (l.dialogue !== undefined)
+      return "Текст переписки доступен только в блоке «Переписка».";
     const clamped = keepInFrame(l);
     if (Math.abs(l.x - clamped.x) > 1e-6 || Math.abs(l.y - clamped.y) > 1e-6)
       return "Оставьте в кадре часть объекта или нажмите «В центр».";

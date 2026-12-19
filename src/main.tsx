@@ -2,20 +2,23 @@ import { type FormEvent, useCallback, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { api, errorMessage, json, useResource } from "./projects/api";
 import { Gallery } from "./projects/Gallery";
+import { Link, navigate, Skeleton, useRoute } from "./projects/navigation";
 import { ProjectPage } from "./projects/ProjectPage";
-import type { Viewer } from "./projects/types";
+import type { ProjectCard, Viewer } from "./projects/types";
 import "./screen.css";
 import "./studio.css";
 
 type LoginIntent = "mine" | "create" | "stay";
 
 function App() {
+  const route = useRoute();
+  const [galleryCache] = useState(() => new Map<string, ProjectCard[]>());
   const load = useCallback(
     (signal: AbortSignal) =>
       api<{ viewer: Viewer | null }>("/session", { signal }),
     [],
   );
-  const { data, error } = useResource(load);
+  const { data, error, retry } = useResource(load);
   const [intent, setIntent] = useState<LoginIntent | null>(null);
   const [failure, setFailure] = useState("");
   const [pending, setPending] = useState(false);
@@ -34,9 +37,12 @@ function App() {
           password: data.get("password"),
         }),
       );
-      if (intent === "mine") location.assign("/?filter=mine");
-      else if (intent === "create") location.assign("/?new=1");
-      else location.reload();
+      if (intent === "mine") navigate("/?filter=mine", true);
+      else if (intent === "create") navigate("/?new=1", true);
+      setIntent(null);
+      setPending(false);
+      galleryCache.clear();
+      retry();
     } catch (error) {
       setFailure(errorMessage(error));
       setPending(false);
@@ -46,7 +52,9 @@ function App() {
   async function logout() {
     try {
       await api("/session", { method: "DELETE" });
-      location.assign("/");
+      galleryCache.clear();
+      navigate("/", true);
+      retry();
     } catch (error) {
       setFailure(errorMessage(error));
     }
@@ -55,9 +63,9 @@ function App() {
   return (
     <>
       <header className="site-header">
-        <a className="brand" href="/">
+        <Link className="brand" href="/">
           Cutroom
-        </a>
+        </Link>
         {data &&
           (data.viewer ? (
             <div className="account">
@@ -74,13 +82,16 @@ function App() {
       </header>
       {error && (
         <p className="shell" role="alert">
-          {error}
+          {error}{" "}
+          <button type="button" onClick={retry}>
+            Повторить
+          </button>
         </p>
       )}
       {!data && !error && (
-        <p className="shell" role="status">
-          Загрузка…
-        </p>
+        <div className="shell">
+          <Skeleton />
+        </div>
       )}
       {intent ? (
         <main className="shell">
@@ -131,9 +142,14 @@ function App() {
           )}
           {data &&
             (id ? (
-              <ProjectPage id={id} viewer={data.viewer} />
+              <ProjectPage key={id} id={id} viewer={data.viewer} />
             ) : (
-              <Gallery viewer={data.viewer} askLogin={setIntent} />
+              <Gallery
+                entry={route}
+                cache={galleryCache}
+                viewer={data.viewer}
+                askLogin={setIntent}
+              />
             ))}
         </>
       )}

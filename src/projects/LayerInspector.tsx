@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   accents,
   axisLimits,
@@ -12,11 +12,22 @@ import {
   motions,
   skins,
 } from "../video/layers";
-import { canSavePreset, copyPreset, readPresets } from "./layer-presets";
+import { BlockCard } from "./BlockCard";
+import { DialogueFields } from "./DialogueFields";
+import {
+  blockFileLimit,
+  canSavePreset,
+  copyPreset,
+  downloadBlock,
+  importBlock,
+  readPresets,
+} from "./layer-presets";
 import type { Material } from "./types";
 
 export function LayerInspector({
   layers,
+  frames,
+  resize,
   viewerId,
   selected,
   select,
@@ -24,12 +35,20 @@ export function LayerInspector({
   materials,
 }: {
   layers: Layer[];
+  frames: number;
+  resize: (frames: number) => void;
   viewerId?: string;
   selected?: string;
   select: (id?: string) => void;
   commit: (next: Layer[]) => void;
   materials: Material[];
 }) {
+  const picker = useRef<HTMLInputElement>(null);
+  const [blocks] = useState(() =>
+    (["chat", "player", "face", "record"] as const).map((kind) =>
+      createLayer(kind),
+    ),
+  );
   const storageKey = `cutroom:presets:v1:${viewerId}`;
   const [presets, setPresets] = useState(() => readPresets(storageKey));
   const [notice, setNotice] = useState("");
@@ -135,23 +154,76 @@ export function LayerInspector({
       </div>
       {(adding || !layers.length) && !full && (
         <div className="insert-grid">
+          <strong className="library-title">Библиотека блоков</strong>
+          {blocks.map((block) => (
+            <BlockCard
+              key={block.kind}
+              layer={block}
+              insert={() => add(block.kind)}
+            />
+          ))}
+          <strong className="library-title">Элементы</strong>
           {(Object.keys(layerNames) as LayerKind[])
-            .filter((k) => k !== "image")
+            .filter((k) => k !== "image" && !blocks.some((b) => b.kind === k))
             .map((kind) => (
               <button type="button" key={kind} onClick={() => add(kind)}>
                 {layerNames[kind]}
               </button>
             ))}
+          {viewerId && (
+            <>
+              <input
+                hidden
+                ref={picker}
+                type="file"
+                accept=".json,application/json"
+                aria-label="Файл заготовки"
+                onChange={async (e) => {
+                  const file = e.currentTarget.files?.[0];
+                  e.currentTarget.value = "";
+                  if (!file) return;
+                  try {
+                    if (file.size > blockFileLimit)
+                      throw new Error("Максимальный размер блока — 64 КБ.");
+                    const imported = importBlock(await file.text());
+                    storePresets(
+                      [...readPresets(storageKey), imported],
+                      "Добавлено в «Мои заготовки».",
+                    );
+                  } catch (err) {
+                    setNotice(
+                      err instanceof Error
+                        ? err.message
+                        : "Не удалось импортировать файл.",
+                    );
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="library-title"
+                onClick={() => picker.current?.click()}
+              >
+                Импортировать блок
+              </button>
+            </>
+          )}
           {presets.length > 0 && (
             <details className="preset-list" open>
               <summary>Мои заготовки</summary>
               {presets.map((item) => (
                 <div key={item.id} className="layer-heading">
+                  <BlockCard
+                    layer={item}
+                    insert={() => insert(copyPreset(item))}
+                  />
                   <button
                     type="button"
-                    onClick={() => insert(copyPreset(item))}
+                    aria-label={`Скачать заготовку ${item.name}`}
+                    title="Скачать JSON"
+                    onClick={() => downloadBlock(item)}
                   >
-                    {item.name}
+                    ↓ JSON
                   </button>
                   <button
                     type="button"
@@ -259,6 +331,14 @@ export function LayerInspector({
                 />
               </label>
             )}
+            {layer.kind === "chat" && (
+              <DialogueFields
+                layer={layer}
+                patch={patch}
+                frames={frames}
+                resize={resize}
+              />
+            )}
             {layer.kind === "face" && (
               <label>
                 Выражение
@@ -304,7 +384,7 @@ export function LayerInspector({
                 {number("Полосы", "bars", 24, 6, 48)}
               </div>
             )}
-            {layer.kind === "image" ? (
+            {layer.kind === "chat" ? null : layer.kind === "image" ? (
               <label>
                 Вписывание
                 <select

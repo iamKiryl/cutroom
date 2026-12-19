@@ -199,7 +199,7 @@ export function createGeminiPlanner({
                 : "Действия используют startFrame включительно и endFrame исключительно, относительно своей сцены. Выбирай только видимые на снимках цели. area задаётся в долях изображения: x, y, width и height от 0 до 1.",
               ...(graphic
                 ? [
-                    "Для создания свободной композиции выбери template blank и пустые title и subtitle. Слои создаются и меняются только через edit_object. Типы text, rect, circle, line, icon, face (смайлик, expression smile/wink/love/wow), record (пластинка), player (ретроплеер с эквалайзером и прогрессом). Для плеера text задаёт трек, color акцент, playAt момент запуска, skin silver/night/berry, bars 6–48. motion: none, move, grow, rotate, pulse, type, float, swing. Эффекты вокруг слоя accent: none, sparkles, rays, halo. accentColor #RRGGBB, intensity 0–100, speed 0.25–3. Оставь минимум 10% ширины и высоты слоя в кадре, отрицательные x и y допустимы. start, end, fadeIn, fadeOut, x, y, width, height в процентах. Вызови инструменты для всех правок одним ответом. Не включай layers в итоговый JSON, сервер применит их по sceneId. Сохрани ID сцен со слоями. Если запрос выполнить невозможно, вызови unsupported_request с объяснением по-русски.",
+                    "Для создания свободной композиции выбери template blank и пустые title и subtitle. Слои создаются и меняются только через edit_object. Для переписки используй kind chat и changes.dialogue с репликами «Имя: текст» через перенос строки. До двух участников, 60 сообщений, 4000 символов. theme dark/light/glass, typing и emojiMotion булевы, flip меняет стороны. Типы chat, text, rect, circle, line, icon, face (смайлик, expression smile/wink/love/wow), record (пластинка), player (ретроплеер с эквалайзером и прогрессом). Для плеера text задаёт трек, color акцент, playAt момент запуска, skin silver/night/berry, bars 6–48. motion: none, move, grow, rotate, pulse, type, float, swing. Эффекты вокруг слоя accent: none, sparkles, rays, halo. accentColor #RRGGBB, intensity 0–100, speed 0.25–3. Оставь минимум 10% ширины и высоты слоя в кадре, отрицательные x и y допустимы. start, end, fadeIn, fadeOut, x, y, width, height в процентах. Вызови инструменты для всех правок одним ответом. Не включай layers в итоговый JSON, сервер применит их по sceneId. Сохрани ID сцен со слоями. Если запрос выполнить невозможно, вызови unsupported_request с объяснением по-русски.",
                   ]
                 : []),
               ...Object.entries(effectCatalog).map(
@@ -334,7 +334,7 @@ export function createGeminiPlanner({
       graphic &&
       (sceneLayers.size > 0 ||
         wantsPlayer ||
-        /смайл|эмодз|пластинк|искр|лучи|фигур|прямоугольник|круг|сло[йя]|объект|анимаци|иконк|знач[оа]к/i.test(
+        /переписк|диалог|мессенджер|сообщени|чат|смайл|эмодз|пластинк|искр|лучи|фигур|прямоугольник|круг|сло[йя]|объект|анимаци|иконк|знач[оа]к/i.test(
           brief,
         ));
     let responseParts = await generate(

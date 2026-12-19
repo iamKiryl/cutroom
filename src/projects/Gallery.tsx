@@ -1,11 +1,16 @@
-import { type FormEvent, useCallback, useState } from "react";
+import { type FormEvent, useCallback, useLayoutEffect, useState } from "react";
 import { api, errorMessage, json, useResource } from "./api";
+import { Link, navigate, Skeleton } from "./navigation";
 import type { ProjectCard, Viewer } from "./types";
 
 export function Gallery({
+  entry,
+  cache,
   viewer,
   askLogin,
 }: {
+  entry: { scroll: number };
+  cache: Map<string, ProjectCard[]>;
   viewer: Viewer | null;
   askLogin: (action: "mine" | "create") => void;
 }) {
@@ -20,7 +25,16 @@ export function Gallery({
       api<ProjectCard[]>(`/projects?filter=${filter}`, { signal }),
     [filter],
   );
-  const { data, error } = useResource(load);
+  const { data: result, error, retry } = useResource(load);
+
+  const data = result ?? (error ? undefined : cache.get(filter));
+  useLayoutEffect(() => {
+    if (result) cache.set(filter, result);
+    if (error) cache.delete(filter);
+  }, [result, filter, cache, error]);
+  useLayoutEffect(() => {
+    if (data && entry.scroll) window.scrollTo(0, entry.scroll);
+  }, [entry, data]);
   const [failure, setFailure] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -34,7 +48,8 @@ export function Gallery({
         "/projects",
         json("POST", { title }),
       );
-      location.assign(`/projects/${result.id}`);
+      cache.delete("mine");
+      navigate(`/projects/${result.id}`, true);
     } catch (error) {
       setFailure(errorMessage(error));
       setPending(false);
@@ -46,12 +61,12 @@ export function Gallery({
       <div className="page-heading">
         <h1>Проекты</h1>
         {viewer ? (
-          <a
+          <Link
             className="button primary"
             href={filter === "mine" ? "/?filter=mine&new=1" : "/?new=1"}
           >
             Создать проект
-          </a>
+          </Link>
         ) : (
           <button
             className="primary"
@@ -63,16 +78,16 @@ export function Gallery({
         )}
       </div>
       <nav className="filters" aria-label="Фильтр проектов">
-        <a href="/" aria-current={filter === "all" ? "page" : undefined}>
+        <Link href="/" aria-current={filter === "all" ? "page" : undefined}>
           Все
-        </a>
+        </Link>
         {viewer ? (
-          <a
+          <Link
             href="/?filter=mine"
             aria-current={filter === "mine" ? "page" : undefined}
           >
             Мои
-          </a>
+          </Link>
         ) : (
           <button type="button" onClick={() => askLogin("mine")}>
             Мои
@@ -91,14 +106,21 @@ export function Gallery({
           {failure && <p role="alert">{failure}</p>}
         </form>
       )}
-      {error && <p role="alert">{error}</p>}
-      {!data && !error && <p role="status">Загрузка проектов…</p>}
+      {error && (
+        <p role="alert">
+          {error}{" "}
+          <button type="button" onClick={retry}>
+            Повторить
+          </button>
+        </p>
+      )}
+      {!data && !error && <Skeleton cards />}
       {data?.length === 0 && (
         <p className="muted">Здесь появятся ваши проекты.</p>
       )}
       <div className="gallery">
         {data?.map((project) => (
-          <a
+          <Link
             className="project-card"
             key={project.id}
             href={`/projects/${project.id}`}
@@ -114,7 +136,7 @@ export function Gallery({
               <h2>{project.title}</h2>
               <p>{project.author}</p>
             </div>
-          </a>
+          </Link>
         ))}
       </div>
     </main>

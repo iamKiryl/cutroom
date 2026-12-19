@@ -682,3 +682,30 @@ select {
   display: inline-block;
   margin-bottom: 8px;
 }
+
+.skeleton {
+  opacity: 0;
+  animation: reveal-loading 0.16s ease 0.18s forwards;
+  pointer-events: none;
+}
+.skeleton > div {
+  background: var(--control, #24262c);
+  border-radius: 12px;
+  min-height: 180px;
+}
+.skeleton.gallery > div {
+  aspect-ratio: 16 / 10;
+}
+.skeleton.loading-frame > div {
+  height: min(56vh, 620px);
+}
+@keyframes reveal-loading {
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation-duration: 0s;
+  }
+}

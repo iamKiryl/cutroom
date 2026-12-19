@@ -464,6 +464,19 @@ export default function ProjectTimeline({
     showProperties();
     if (id !== layerId) inspector.current?.scrollTo(0, 0);
   }
+  function resizeScene(durationInFrames: number) {
+    if (!scene) return;
+    if (durationInFrames === scene.durationInFrames) return;
+    if (
+      !Number.isSafeInteger(total - scene.durationInFrames + durationInFrames)
+    )
+      return;
+    pendingFrame.current = Math.min(
+      player.current?.getCurrentFrame() ?? 0,
+      sceneOffset(plan, selection.scene) + durationInFrames - 1,
+    );
+    updateScene((item) => ({ ...item, durationInFrames }));
+  }
   function changeLayers(next: Layer[]) {
     updateScene((item) =>
       item.graphic
@@ -896,6 +909,8 @@ export default function ProjectTimeline({
                   layers={layers}
                   selected={chosen?.id}
                   select={selectLayer}
+                  frames={scene.durationInFrames}
+                  resize={resizeScene}
                   commit={changeLayers}
                   materials={materials}
                 />
@@ -960,22 +975,7 @@ export default function ProjectTimeline({
                     label="Длительность сцены (с)"
                     frames={scene.durationInFrames}
                     min={1}
-                    change={(durationInFrames) => {
-                      if (durationInFrames === scene.durationInFrames) return;
-                      if (
-                        !Number.isSafeInteger(
-                          total - scene.durationInFrames + durationInFrames,
-                        )
-                      )
-                        return;
-                      pendingFrame.current = Math.min(
-                        player.current?.getCurrentFrame() ?? 0,
-                        sceneOffset(plan, selection.scene) +
-                          durationInFrames -
-                          1,
-                      );
-                      updateScene((item) => ({ ...item, durationInFrames }));
-                    }}
+                    change={resizeScene}
                   />
                   <button
                     type="button"

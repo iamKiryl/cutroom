@@ -16,6 +16,27 @@ if (!address || typeof address === "string")
   throw new Error("Не удалось запустить API.");
 try {
   const web = await createServer({
+    plugins: [
+      {
+        name: "cutroom-local-origin",
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            if (
+              req.headers.host === `localhost:${port}` &&
+              req.method === "GET" &&
+              req.headers.accept?.includes("text/html")
+            ) {
+              res.writeHead(302, {
+                Location: `http://${host}:${port}${req.url ?? "/"}`,
+              });
+              res.end();
+              return;
+            }
+            next();
+          });
+        },
+      },
+    ],
     server: {
       host,
       port,

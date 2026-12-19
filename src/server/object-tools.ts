@@ -34,7 +34,7 @@ export function registerObjectTools(
     "edit_object",
     {
       description:
-        "Изменить слой в графической сцене. add требует kind, update и remove требуют objectId. changes задаёт только изменяемые поля. Координаты и время в процентах. Для новой сцены используй один UUID здесь и в итоговом плане.",
+        "Изменить слой в графической сцене. add требует kind, update и remove требуют objectId. changes задаёт только изменяемые поля. Переписка — kind chat, changes.dialogue в формате Имя: сообщение, по одной реплике на строку, до двух участников. Координаты и время в процентах. Для новой сцены используй один UUID здесь и в итоговом плане.",
       inputSchema: z.strictObject({
         sceneId: z.uuid(),
         operation: z.enum(["add", "update", "remove"]),
@@ -46,6 +46,7 @@ export function registerObjectTools(
             "circle",
             "line",
             "icon",
+            "chat",
             "player",
             "face",
             "record",
