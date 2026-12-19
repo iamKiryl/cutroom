@@ -364,10 +364,12 @@ export function ProjectComposition({ plan, urls, target }: Props) {
 
 export default function ProjectPlayer({
   player,
+  editing = false,
   plan,
   materials,
   target,
 }: {
+  editing?: boolean;
   player: Ref<PlayerRef>;
   plan: EditablePlan;
   materials: Material[];
@@ -388,8 +390,8 @@ export default function ProjectPlayer({
         compositionHeight={frameDimensions[plan.format ?? "9:16"].height}
         durationInFrames={Math.max(1, planDuration(plan))}
         fps={projectVideo.fps}
-        controls={!target}
-        clickToPlay={!target}
+        controls={!target && !editing}
+        clickToPlay={!target && !editing}
         spaceKeyToPlayOrPause={!target}
         style={{
           width: `min(100%, calc(var(--preview-height, 68dvh) * ${width / height}))`,

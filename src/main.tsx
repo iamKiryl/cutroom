@@ -5,6 +5,7 @@ import { Gallery } from "./projects/Gallery";
 import { ProjectPage } from "./projects/ProjectPage";
 import type { Viewer } from "./projects/types";
 import "./screen.css";
+import "./studio.css";
 
 type LoginIntent = "mine" | "create" | "stay";
 

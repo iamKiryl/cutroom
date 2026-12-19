@@ -112,6 +112,8 @@ export function ProjectPage({
     null,
   );
   const [selectedVersion, setSelectedVersion] = useState<string | null>(null);
+  const [panel, setPanel] = useState("Свойства");
+  const [viewing, setViewing] = useState(false);
   const [manualProjectId, setManualProjectId] = useState<string>();
   const [hasUnsavedEdit, setHasUnsavedEdit] = useState(false);
   const [updated, setUpdated] = useState<Workspace>();
@@ -199,6 +201,33 @@ export function ProjectPage({
     };
   }, [working, refresh]);
 
+  const studio = !!editing && !demo;
+  const hasEditor = !!version || manualProjectId === editing?.id;
+  const historical = !!version && version.id !== editing?.video?.id;
+  const sections = [
+    ...(hasEditor && !historical ? ["Свойства"] : []),
+    "Чат",
+    "Материалы",
+    ...(version ? ["Версии и экспорт"] : []),
+    "Проект",
+  ];
+  const activePanel =
+    panel === "" && hasEditor
+      ? ""
+      : sections.includes(panel)
+        ? panel
+        : historical
+          ? "Версии и экспорт"
+          : "Чат";
+  useEffect(() => {
+    if (!hasUnsavedEdit) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasUnsavedEdit]);
   async function copy() {
     try {
       await navigator.clipboard.writeText(shareUrl);
@@ -209,37 +238,95 @@ export function ProjectPage({
   }
 
   return (
-    <main className="shell">
-      <a className="back" href="/">
-        ← Все проекты
-      </a>
+    <main className={studio ? "studio" : "shell"} data-viewing={viewing}>
+      {studio && (
+        <header className="studio-bar">
+          <a href="/" className="brand" aria-label="Cutroom · Все проекты">
+            Cutroom
+          </a>
+          <h1>{project?.title}</h1>
+          {hasEditor && !historical && (
+            <div className="mode-switch">
+              <button
+                type="button"
+                aria-pressed={!viewing}
+                onClick={() => setViewing(false)}
+              >
+                Монтаж
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewing}
+                onClick={() => setViewing(true)}
+              >
+                Просмотр
+              </button>
+            </div>
+          )}
+          {!viewing && version && (
+            <button type="button" onClick={() => setPanel("Версии и экспорт")}>
+              Экспорт
+            </button>
+          )}
+        </header>
+      )}
+      {!studio && (
+        <>
+          <a className="back" href="/">
+            ← Все проекты
+          </a>
+        </>
+      )}
       {error && <p role="alert">{error}</p>}
       {!project && !error && <p role="status">Загрузка проекта…</p>}
       {project && (
         <>
-          <div className="page-heading">
-            <div>
-              <h1>{project.title}</h1>
-              <p className="muted">{project.author}</p>
-            </div>
-            {project.preview && (
-              <button type="button" onClick={copy}>
-                Скопировать ссылку
-              </button>
-            )}
-          </div>
-          {shareStatus && <p role="status">{shareStatus}</p>}
-          {showLink && (
-            <label>
-              Ссылка на видео
-              <input
-                readOnly
-                value={shareUrl}
-                onFocus={(event) => event.currentTarget.select()}
-              />
-            </label>
+          {!studio && (
+            <>
+              <div className="page-heading">
+                <div>
+                  <h1>{project.title}</h1>
+                  <p className="muted">{project.author}</p>
+                </div>
+                {project.preview && (
+                  <button type="button" onClick={copy}>
+                    Скопировать ссылку
+                  </button>
+                )}
+              </div>
+              {shareStatus && <p role="status">{shareStatus}</p>}
+              {showLink && (
+                <label>
+                  Ссылка на видео
+                  <input
+                    readOnly
+                    value={shareUrl}
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                </label>
+              )}
+            </>
           )}
-          <div className={editing ? "project-layout" : undefined}>
+          {studio && !viewing && (
+            <nav className="studio-tabs" aria-label="Панели редактора">
+              {sections.map((name) => (
+                <button
+                  type="button"
+                  key={name}
+                  aria-expanded={name === activePanel}
+                  onClick={() =>
+                    setPanel(name === activePanel && hasEditor ? "" : name)
+                  }
+                >
+                  {name}
+                </button>
+              ))}
+            </nav>
+          )}
+          <div
+            className={editing ? "project-layout" : undefined}
+            data-panel={panel === "" && hasEditor ? "" : activePanel}
+          >
             {demo ? (
               <Suspense fallback={<p role="status">Загрузка видео…</p>}>
                 <DemoPlayer />
@@ -248,6 +335,8 @@ export function ProjectPage({
               <Suspense fallback={<p role="status">Загрузка видео…</p>}>
                 <ProjectTimeline
                   key={version?.id ?? editing.id}
+                  viewing={viewing}
+                  showProperties={() => setPanel("Свойства")}
                   projectId={editing.id}
                   video={version}
                   materials={editing.materials}
@@ -280,7 +369,10 @@ export function ProjectPage({
                     <button
                       type="button"
                       disabled={pending}
-                      onClick={() => setManualProjectId(editing.id)}
+                      onClick={() => {
+                        setManualProjectId(editing.id);
+                        setPanel("Свойства");
+                      }}
                     >
                       Собрать вручную
                     </button>
@@ -289,30 +381,51 @@ export function ProjectPage({
               </section>
             )}
             {editing && (
-              <div className="project-tools">
-                {version && !demo && (
-                  <ProjectVersions
-                    project={editing}
-                    version={version}
-                    select={setSelectedVersion}
-                    refresh={refresh}
-                    dirty={hasUnsavedEdit}
-                  />
-                )}
-                <ProjectEditor project={editing} update={refresh} />
-                <ProjectMaterials project={editing} refresh={refresh} />
-                {!demo && (
-                  <ProjectChat
-                    project={editing}
-                    refresh={refresh}
-                    hasUnsavedEdit={hasUnsavedEdit}
-                    version={version}
-                    selectVersion={setSelectedVersion}
-                    onRevision={(submissionId, baseId) => {
-                      revisionRequest.current = { submissionId, baseId };
-                    }}
-                  />
-                )}
+              <div
+                className="project-tools"
+                hidden={
+                  studio &&
+                  (viewing || activePanel === "Свойства" || !activePanel)
+                }
+              >
+                <div hidden={studio && activePanel !== "Версии и экспорт"}>
+                  {version && !demo && (
+                    <ProjectVersions
+                      project={editing}
+                      version={version}
+                      select={setSelectedVersion}
+                      refresh={refresh}
+                      dirty={hasUnsavedEdit}
+                    />
+                  )}
+                </div>
+                <div hidden={studio && activePanel !== "Проект"}>
+                  <ProjectEditor project={editing} update={refresh} />
+                  {project.preview && (
+                    <button type="button" onClick={copy}>
+                      Скопировать ссылку
+                    </button>
+                  )}
+                  {shareStatus && <p role="status">{shareStatus}</p>}
+                  {showLink && <input readOnly value={shareUrl} />}
+                </div>
+                <div hidden={studio && activePanel !== "Материалы"}>
+                  <ProjectMaterials project={editing} refresh={refresh} />
+                </div>
+                <div hidden={activePanel !== "Чат"}>
+                  {!demo && (
+                    <ProjectChat
+                      project={editing}
+                      refresh={refresh}
+                      hasUnsavedEdit={hasUnsavedEdit}
+                      version={version}
+                      selectVersion={setSelectedVersion}
+                      onRevision={(submissionId, baseId) => {
+                        revisionRequest.current = { submissionId, baseId };
+                      }}
+                    />
+                  )}
+                </div>
                 {working && pollError && <p role="alert">{pollError}</p>}
               </div>
             )}
