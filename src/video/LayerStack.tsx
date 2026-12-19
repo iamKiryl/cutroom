@@ -1,6 +1,7 @@
 import { type PointerEvent, useRef, useState } from "react";
 import { AbsoluteFill, Img, useCurrentFrame, useVideoConfig } from "remotion";
-import { type Layer, layerPose } from "./layers";
+import { Face, RecordDisc, Surround } from "./AnimatedObjects";
+import { axisLimits, keepInFrame, type Layer, layerPose } from "./layers";
 import { typingFonts } from "./typing-style";
 
 export type CanvasEditing = {
@@ -16,6 +17,8 @@ type Gesture = {
   width: number;
   height: number;
   resize: boolean;
+  adjustX: number;
+  adjustY: number;
   layer: Layer;
   initial: Layer[];
 };
@@ -28,11 +31,11 @@ function moved(g: Gesture, event: PointerEvent) {
   if (g.resize)
     return g.initial.map((l) =>
       l.id === layer.id
-        ? {
+        ? keepInFrame({
             ...l,
-            width: bound(l.width + dx, 1, 100 - l.x),
-            height: bound(l.height + dy, 1, 100 - l.y),
-          }
+            width: bound(l.width + dx, 1, 100),
+            height: bound(l.height + dy, 1, 100),
+          })
         : l,
     );
   const members = g.initial.filter(
@@ -46,20 +49,21 @@ function moved(g: Gesture, event: PointerEvent) {
     const center = (min + max) / 2;
     return bound(
       Math.abs(center + delta - 50) < 0.8 ? 50 - center : delta,
-      -min,
-      100 - max,
+      Math.max(...members.map((l) => axisLimits(l[size]).min - l[key])),
+      Math.min(...members.map((l) => axisLimits(l[size]).max - l[key])),
     );
   };
-  const x = shift(dx, "x", "width"),
-    y = shift(dy, "y", "height");
+  const x = shift(dx + g.adjustX, "x", "width"),
+    y = shift(dy + g.adjustY, "y", "height");
   return g.initial.map((l) =>
-    members.includes(l)
-      ? { ...l, x: bound(l.x + x, 0, 100), y: bound(l.y + y, 0, 100) }
-      : l,
+    members.includes(l) ? keepInFrame({ ...l, x: l.x + x, y: l.y + y }) : l,
   );
 }
 function RetroPlayer({ layer, progress }: { layer: Layer; progress: number }) {
   const frame = useCurrentFrame();
+  const dark = layer.skin === "night";
+  const ink = dark ? "#e5e9f8" : "#141928";
+  const beat = frame * (layer.speed ?? 1);
   const start = (layer.playAt ?? 20) / 100;
   const playing = progress >= start;
   const amount = Math.max(0, (progress - start) / Math.max(0.01, 1 - start));
@@ -70,7 +74,11 @@ function RetroPlayer({ layer, progress }: { layer: Layer; progress: number }) {
         width: "100%",
         height: "100%",
         overflow: "hidden",
-        background: "linear-gradient(150deg,#d9dce6,#858c9e 50%,#474c61)",
+        background: dark
+          ? "linear-gradient(150deg,#505463,#222332 55%,#11121c)"
+          : layer.skin === "berry"
+            ? "linear-gradient(150deg,#f6d5ff,#c199da 55%,#86649d)"
+            : "linear-gradient(150deg,#d9dce6,#858c9e 50%,#474c61)",
         padding: "3%",
         boxSizing: "border-box",
         borderRadius: "4%",
@@ -89,7 +97,11 @@ function RetroPlayer({ layer, progress }: { layer: Layer; progress: number }) {
         }}
       >
         <strong
-          style={{ color: "#222839", letterSpacing: ".15em", fontSize: ".7em" }}
+          style={{
+            color: dark ? ink : "#222839",
+            letterSpacing: ".15em",
+            fontSize: ".7em",
+          }}
         >
           CUTROOM • STEREO
         </strong>
@@ -112,13 +124,13 @@ function RetroPlayer({ layer, progress }: { layer: Layer; progress: number }) {
             {layer.text}
           </div>
           <div style={{ display: "flex", gap: "1%", alignItems: "end" }}>
-            {Array.from({ length: 24 }, (_, i) => (
+            {Array.from({ length: layer.bars ?? 24 }, (_, i) => (
               <span
                 key={String(i + 1)}
                 style={{
                   flex: 1,
                   height: playing
-                    ? `${18 + 76 * Math.abs(Math.sin(frame * 0.14 + i * 0.74) * Math.cos(i * 0.19 + frame * 0.035))}%`
+                    ? `${18 + 76 * Math.abs(Math.sin(beat * 0.14 + i * 0.74) * Math.cos(i * 0.19 + beat * 0.035))}%`
                     : "7%",
                   background: "currentColor",
                 }}
@@ -139,7 +151,7 @@ function RetroPlayer({ layer, progress }: { layer: Layer; progress: number }) {
           style={{
             display: "flex",
             justifyContent: "space-between",
-            color: "#141928",
+            color: ink,
             alignItems: "center",
             fontWeight: 700,
           }}
@@ -166,6 +178,7 @@ export function LayerStack({
   const frame = useCurrentFrame();
   const { width, height } = useVideoConfig();
   const gesture = useRef<Gesture | null>(null);
+  const [ratios, setRatios] = useState<Record<string, number>>({});
   const [draft, setDraft] = useState<Layer[]>();
   const time = (frame * 100) / Math.max(1, duration - 1);
   const unit = Math.min(width, height);
@@ -175,7 +188,7 @@ export function LayerStack({
   }
   return (
     <AbsoluteFill
-      style={{ pointerEvents: editing ? "auto" : "none" }}
+      style={{ overflow: "hidden", pointerEvents: editing ? "auto" : "none" }}
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) editing?.select();
       }}
@@ -210,7 +223,12 @@ export function LayerStack({
           ),
       )}
       {(draft ?? layers).map((l) => {
-        const pose = layerPose(l, time);
+        const pose = layerPose(
+          l,
+          time,
+          width / height,
+          l.assetId ? ratios[l.assetId] : undefined,
+        );
         if (!pose.visible) return null;
         const chosen = editing?.selected === l.id;
         const interactive = !!editing && !l.locked;
@@ -267,6 +285,8 @@ export function LayerStack({
                 resize:
                   e.target instanceof HTMLElement &&
                   e.target.hasAttribute("data-resize"),
+                adjustX: pose.adjustX,
+                adjustY: pose.adjustY,
                 initial: layers,
                 layer: l,
               };
@@ -293,6 +313,22 @@ export function LayerStack({
             }}
           >
             <AbsoluteFill
+              style={{ opacity: pose.opacity, pointerEvents: "none" }}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  width: (width * pose.contentWidth) / 100,
+                  height: (height * pose.contentHeight) / 100,
+                  left: "50%",
+                  top: "50%",
+                  translate: "-50% -50%",
+                }}
+              >
+                <Surround layer={l} />
+              </div>
+            </AbsoluteFill>
+            <AbsoluteFill
               style={{
                 opacity: pose.opacity,
                 color: l.color,
@@ -316,6 +352,16 @@ export function LayerStack({
                 urls[l.assetId] && (
                   <Img
                     src={urls[l.assetId]}
+                    onLoad={({ currentTarget }) => {
+                      const ratio =
+                        currentTarget.naturalWidth /
+                        currentTarget.naturalHeight;
+                      const id = l.assetId;
+                      if (id && ratio > 0 && Number.isFinite(ratio))
+                        setRatios((prev) =>
+                          prev[id] === ratio ? prev : { ...prev, [id]: ratio },
+                        );
+                    }}
                     style={{
                       width: "100%",
                       height: "100%",
@@ -323,6 +369,16 @@ export function LayerStack({
                     }}
                   />
                 )
+              ) : l.kind === "face" || l.kind === "record" ? (
+                <div
+                  style={{ width: diameter, height: diameter, flexShrink: 0 }}
+                >
+                  {l.kind === "face" ? (
+                    <Face layer={l} />
+                  ) : (
+                    <RecordDisc color={l.color} />
+                  )}
+                </div>
               ) : l.kind === "player" ? (
                 <RetroPlayer layer={l} progress={pose.progress} />
               ) : (

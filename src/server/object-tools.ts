@@ -6,7 +6,7 @@ import {
   layerIssue,
   layerSchema,
 } from "../video/layers.ts";
-import { editPlan, type VideoPlan } from "../video/project-plan.ts";
+import { openSavedPlan, type VideoPlan } from "../video/project-plan.ts";
 
 const changes = layerSchema
   .omit({ id: true, kind: true, assetId: true, locked: true, group: true })
@@ -22,7 +22,7 @@ export function registerObjectTools(
 ) {
   const state = new Map<string, Layer[]>();
   if (base)
-    for (const scene of editPlan(base).scenes) {
+    for (const scene of openSavedPlan(base).scenes) {
       if (scene.id && scene.graphic)
         state.set(scene.id, scene.graphic.layers ?? []);
     }
@@ -40,7 +40,16 @@ export function registerObjectTools(
         operation: z.enum(["add", "update", "remove"]),
         objectId: z.uuid().optional(),
         kind: z
-          .enum(["text", "rect", "circle", "line", "icon", "player"])
+          .enum([
+            "text",
+            "rect",
+            "circle",
+            "line",
+            "icon",
+            "player",
+            "face",
+            "record",
+          ])
           .optional(),
         changes: changes.optional(),
       }),

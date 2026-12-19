@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { VideoExport } from "../projects/types.ts";
 import { layerAssets } from "../video/layers.ts";
-import { editPlan } from "../video/project-plan.ts";
+import { openSavedPlan } from "../video/project-plan.ts";
 import { type RenderVideo, renderVideo } from "./render-video.ts";
 import { writeTransaction } from "./transaction.ts";
 import { readVersion } from "./versions.ts";
@@ -179,7 +179,7 @@ export function createVideoExports(
               throw new Error("Отсутствует материал для экспорта.");
             await mkdir(folder, { recursive: true });
             await renderer(
-              editPlan(version.plan),
+              openSavedPlan(version.plan),
               images,
               folder,
               AbortSignal.timeout(maxRenderTime),

@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { layerIssue } from "./layers.ts";
+import { keepInFrame, layerIssue } from "./layers.ts";
 import type { editablePlanSchema, videoPlanSchema } from "./project-schema.ts";
 
 export const projectVideo = {
@@ -60,6 +60,21 @@ export function editPlan(plan: VideoPlan): EditablePlan {
       return { materialId, durationInFrames, actions };
     }),
   };
+}
+
+// Old saved plans allowed the top-left corner at 100%. Repair the working
+// copy only. Incoming edits still pass through strict planIssue validation.
+export function openSavedPlan(plan: VideoPlan): EditablePlan {
+  const draft = editPlan(plan);
+  draft.scenes = draft.scenes.map((scene) => {
+    const graphic = scene.graphic;
+    if (!graphic?.layers) return scene;
+    return {
+      ...scene,
+      graphic: { ...graphic, layers: graphic.layers.map(keepInFrame) },
+    };
+  });
+  return draft;
 }
 
 export function planDuration(plan: VideoPlan) {

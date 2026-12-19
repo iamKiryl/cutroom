@@ -344,6 +344,7 @@ export function ProjectPage({
                   viewing={viewing}
                   onFocusLayer={setFocus}
                   showProperties={() => setPanel("Свойства")}
+                  viewerId={viewer?.id}
                   projectId={editing.id}
                   video={version}
                   materials={editing.materials}

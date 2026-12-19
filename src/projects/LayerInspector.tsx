@@ -1,39 +1,64 @@
 import { useState } from "react";
 import {
+  accents,
+  axisLimits,
   createLayer,
+  expressions,
+  keepInFrame,
   type Layer,
   type LayerKind,
   layerNames,
   layerSchema,
   motions,
+  skins,
 } from "../video/layers";
+import { canSavePreset, copyPreset, readPresets } from "./layer-presets";
 import type { Material } from "./types";
 
 export function LayerInspector({
   layers,
+  viewerId,
   selected,
   select,
   commit,
   materials,
 }: {
   layers: Layer[];
+  viewerId?: string;
   selected?: string;
   select: (id?: string) => void;
   commit: (next: Layer[]) => void;
   materials: Material[];
 }) {
+  const storageKey = `cutroom:presets:v1:${viewerId}`;
+  const [presets, setPresets] = useState(() => readPresets(storageKey));
+  const [notice, setNotice] = useState("");
+  function storePresets(next: Layer[], message: string) {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+      setPresets(next);
+      setNotice(message);
+    } catch {
+      setNotice("Не удалось сохранить заготовки в этом браузере.");
+    }
+  }
   const [adding, setAdding] = useState(false);
   const index = layers.findIndex((l) => l.id === selected);
   const layer = layers[index];
   const full = layers.length >= 30;
   function add(kind: LayerKind, assetId?: string) {
-    const next = createLayer(kind, assetId);
+    insert(createLayer(kind, assetId));
+  }
+  function insert(next: Layer) {
+    setNotice("");
     commit([...layers, next]);
     select(next.id);
     setAdding(false);
   }
   function patch(changes: Partial<Layer>) {
-    commit(layers.map((l) => (l === layer ? { ...l, ...changes } : l)));
+    commit(
+      layers.map((l) => (l === layer ? keepInFrame({ ...l, ...changes }) : l)),
+    );
   }
   function reorder(offset: number) {
     const next = [...layers];
@@ -59,6 +84,7 @@ export function LayerInspector({
       | "repeat"
       | "dx"
       | "dy"
+      | "bars"
       | "playAt",
     fallback = 0,
     min = 0,
@@ -69,7 +95,7 @@ export function LayerInspector({
         {label}
         <input
           type="number"
-          step={key === "repeat" ? 1 : 0.1}
+          step={key === "repeat" || key === "bars" ? 1 : 0.1}
           min={min}
           max={max}
           key={layer.id + key + String(layer[key])}
@@ -80,7 +106,7 @@ export function LayerInspector({
               Number.isFinite(n) &&
               n >= min &&
               n <= max &&
-              (key !== "repeat" || Number.isInteger(n))
+              (!["repeat", "bars"].includes(key) || Number.isInteger(n))
             ) {
               if (n !== (layer[key] ?? fallback)) patch({ [key]: n });
             } else e.currentTarget.value = String(layer[key] ?? fallback);
@@ -116,6 +142,40 @@ export function LayerInspector({
                 {layerNames[kind]}
               </button>
             ))}
+          {presets.length > 0 && (
+            <details className="preset-list" open>
+              <summary>Мои заготовки</summary>
+              {presets.map((item) => (
+                <div key={item.id} className="layer-heading">
+                  <button
+                    type="button"
+                    onClick={() => insert(copyPreset(item))}
+                  >
+                    {item.name}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Удалить заготовку ${item.name}`}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `Удалить заготовку «${item.name}» из этого браузера?`,
+                        )
+                      )
+                        storePresets(
+                          readPresets(storageKey).filter(
+                            (p) => p.id !== item.id,
+                          ),
+                          "Заготовка удалена.",
+                        );
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </details>
+          )}
           {materials.length > 0 ? (
             <select
               aria-label="Добавить изображение"
@@ -136,6 +196,7 @@ export function LayerInspector({
           )}
         </div>
       )}
+      {notice && <small role="status">{notice}</small>}
       {layers.length > 0 && (
         <div className="layer-list">
           {layers
@@ -176,6 +237,17 @@ export function LayerInspector({
             </button>
           </div>
           <fieldset disabled={layer.locked} className="layer-props">
+            <button
+              type="button"
+              onClick={() =>
+                patch({
+                  x: (100 - layer.width) / 2,
+                  y: (100 - layer.height) / 2,
+                })
+              }
+            >
+              В центр
+            </button>
             {["text", "player", "icon"].includes(layer.kind) && (
               <label>
                 {layer.kind === "player" ? "Название трека" : "Текст объекта"}
@@ -186,6 +258,51 @@ export function LayerInspector({
                   onChange={(e) => patch({ text: e.currentTarget.value })}
                 />
               </label>
+            )}
+            {layer.kind === "face" && (
+              <label>
+                Выражение
+                <select
+                  value={layer.expression ?? "smile"}
+                  onChange={(e) =>
+                    patch({
+                      expression: layerSchema.shape.expression.parse(
+                        e.currentTarget.value,
+                      ),
+                    })
+                  }
+                >
+                  {Object.entries(expressions).map(([key, title]) => (
+                    <option key={key} value={key}>
+                      {title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {layer.kind === "player" && (
+              <div className="prop-grid">
+                <label>
+                  Корпус
+                  <select
+                    value={layer.skin ?? "silver"}
+                    onChange={(e) =>
+                      patch({
+                        skin: layerSchema.shape.skin.parse(
+                          e.currentTarget.value,
+                        ),
+                      })
+                    }
+                  >
+                    {Object.entries(skins).map(([key, title]) => (
+                      <option key={key} value={key}>
+                        {title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {number("Полосы", "bars", 24, 6, 48)}
+              </div>
             )}
             {layer.kind === "image" ? (
               <label>
@@ -319,6 +436,101 @@ export function LayerInspector({
               </small>
             </details>
             <details>
+              <summary>Вокруг объекта</summary>
+              <label>
+                Эффект вокруг
+                <select
+                  value={layer.accent ?? "none"}
+                  onChange={(e) =>
+                    patch({
+                      accent: layerSchema.shape.accent.parse(
+                        e.currentTarget.value,
+                      ),
+                    })
+                  }
+                >
+                  {Object.entries(accents).map(([key, title]) => (
+                    <option key={key} value={key}>
+                      {title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {layer.accent && layer.accent !== "none" && (
+                <>
+                  <label>
+                    Цвет эффекта
+                    <input
+                      type="color"
+                      value={layer.accentColor ?? "#ffe18b"}
+                      onChange={(e) =>
+                        patch({ accentColor: e.currentTarget.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Интенсивность
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={layer.intensity ?? 60}
+                      onChange={(e) =>
+                        patch({ intensity: e.currentTarget.valueAsNumber })
+                      }
+                    />
+                  </label>
+                </>
+              )}
+            </details>
+            {(layer.kind === "player" ||
+              layer.kind === "face" ||
+              (layer.accent && layer.accent !== "none")) && (
+              <label>
+                Скорость деталей · {layer.speed ?? 1}×
+                <input
+                  type="range"
+                  min={0.25}
+                  max={3}
+                  step={0.25}
+                  value={layer.speed ?? 1}
+                  onChange={(e) =>
+                    patch({ speed: e.currentTarget.valueAsNumber })
+                  }
+                />
+              </label>
+            )}
+            {viewerId && canSavePreset(layer) && (
+              <details key={layer.id}>
+                <summary>Сохранить как заготовку</summary>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const name = String(
+                      new FormData(e.currentTarget).get("presetName") ?? "",
+                    ).trim();
+                    if (!name) return;
+                    storePresets(
+                      [...readPresets(storageKey), copyPreset(layer, name)],
+                      "Сохранено в этом браузере. Откройте «＋ Объект» → «Мои заготовки».",
+                    );
+                  }}
+                >
+                  <label>
+                    Имя заготовки
+                    <input
+                      name="presetName"
+                      defaultValue={layer.name}
+                      required
+                      maxLength={60}
+                      pattern=".*\S.*"
+                    />
+                  </label>
+                  <button type="submit">Сохранить заготовку</button>
+                </form>
+              </details>
+            )}
+            <details>
               <summary>Положение и слой</summary>
               <label>
                 Имя слоя
@@ -329,8 +541,20 @@ export function LayerInspector({
                 />
               </label>
               <div className="prop-grid">
-                {number("X, %", "x")}
-                {number("Y, %", "y")}
+                {number(
+                  "X, %",
+                  "x",
+                  0,
+                  axisLimits(layer.width).min,
+                  axisLimits(layer.width).max,
+                )}
+                {number(
+                  "Y, %",
+                  "y",
+                  0,
+                  axisLimits(layer.height).min,
+                  axisLimits(layer.height).max,
+                )}
                 {number("Угол, °", "angle", 0, -360, 360)}
                 {number("Непрозрачность, %", "opacity", 100)}
               </div>
@@ -396,8 +620,8 @@ export function LayerInspector({
                     ...layer,
                     id: crypto.randomUUID(),
                     group: undefined,
-                    x: Math.min(100 - layer.width, layer.x + 3),
-                    y: Math.min(100 - layer.height, layer.y + 3),
+                    x: Math.min(axisLimits(layer.width).max, layer.x + 3),
+                    y: Math.min(axisLimits(layer.height).max, layer.y + 3),
                   };
                   commit([...layers, copy]);
                   select(copy.id);

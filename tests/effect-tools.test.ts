@@ -69,7 +69,19 @@ test("object MCP checks scope, authorization, valid timing and removal", async (
       const sceneId = crypto.randomUUID();
       const call = (args: Record<string, unknown>) =>
         tools.call("edit_object", { sceneId, ...args });
-      const result = await call({ operation: "add", kind: "circle" });
+      assert.ok(
+        (await call({ operation: "add", kind: "face", changes: { x: -28 } }))
+          .error,
+      );
+      const result = await call({
+        operation: "add",
+        kind: "face",
+        changes: { x: -17, expression: "wink", accent: "rays" },
+      });
+      assert.equal(
+        (result.layers as { expression: string }[])[0].expression,
+        "wink",
+      );
       const objectId = (result.layers as { id: string }[])[0].id;
       assert.ok(
         (

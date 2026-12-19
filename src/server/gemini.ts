@@ -5,8 +5,8 @@ import type { Layer } from "../video/layers.ts";
 import { effectCatalog } from "../video/project-effects.ts";
 import {
   type Action,
-  editPlan,
   type FrameFormat,
+  openSavedPlan,
   planDuration,
   type VideoPlan,
 } from "../video/project-plan.ts";
@@ -117,13 +117,13 @@ export function createGeminiPlanner({
     const sceneLayers = new Map<string, Layer[]>();
 
     if (base)
-      for (const scene of editPlan(base).scenes) {
+      for (const scene of openSavedPlan(base).scenes) {
         if (scene.id && scene.graphic?.layers?.length)
           sceneLayers.set(scene.id, scene.graphic.layers);
       }
     const sources: { sourceId: string | null; action: Action }[] = [];
     const compact = base && {
-      scenes: editPlan(base).scenes.map((scene) => ({
+      scenes: openSavedPlan(base).scenes.map((scene) => ({
         ...scene,
         actions: scene.actions.map((original) => {
           const { typingStyle: _local, ...action } = original;
@@ -199,7 +199,7 @@ export function createGeminiPlanner({
                 : "Действия используют startFrame включительно и endFrame исключительно, относительно своей сцены. Выбирай только видимые на снимках цели. area задаётся в долях изображения: x, y, width и height от 0 до 1.",
               ...(graphic
                 ? [
-                    "Для создания свободной композиции выбери template blank и пустые title и subtitle. Слои создаются и меняются только через edit_object. Типы text, rect, circle, line, icon, player (ретроплеер с эквалайзером и прогрессом). Для плеера text задаёт трек, color акцент, playAt момент запуска. motion: none, move, grow, rotate, pulse, type. start, end, fadeIn, fadeOut, x, y, width, height в процентах. Вызови инструменты для всех правок одним ответом. Не включай layers в итоговый JSON, сервер применит их по sceneId. Сохрани ID сцен со слоями. Если запрос выполнить невозможно, вызови unsupported_request с объяснением по-русски.",
+                    "Для создания свободной композиции выбери template blank и пустые title и subtitle. Слои создаются и меняются только через edit_object. Типы text, rect, circle, line, icon, face (смайлик, expression smile/wink/love/wow), record (пластинка), player (ретроплеер с эквалайзером и прогрессом). Для плеера text задаёт трек, color акцент, playAt момент запуска, skin silver/night/berry, bars 6–48. motion: none, move, grow, rotate, pulse, type, float, swing. Эффекты вокруг слоя accent: none, sparkles, rays, halo. accentColor #RRGGBB, intensity 0–100, speed 0.25–3. Оставь минимум 10% ширины и высоты слоя в кадре, отрицательные x и y допустимы. start, end, fadeIn, fadeOut, x, y, width, height в процентах. Вызови инструменты для всех правок одним ответом. Не включай layers в итоговый JSON, сервер применит их по sceneId. Сохрани ID сцен со слоями. Если запрос выполнить невозможно, вызови unsupported_request с объяснением по-русски.",
                   ]
                 : []),
               ...Object.entries(effectCatalog).map(
@@ -334,7 +334,7 @@ export function createGeminiPlanner({
       graphic &&
       (sceneLayers.size > 0 ||
         wantsPlayer ||
-        /фигур|прямоугольник|круг|сло[йя]|объект|анимаци|иконк|знач[оа]к/i.test(
+        /смайл|эмодз|пластинк|искр|лучи|фигур|прямоугольник|круг|сло[йя]|объект|анимаци|иконк|знач[оа]к/i.test(
           brief,
         ));
     let responseParts = await generate(

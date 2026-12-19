@@ -19,7 +19,7 @@ import {
   type Area,
   type CursorPoint,
   type EditablePlan,
-  editPlan,
+  openSavedPlan,
   type ProjectVideo,
   planDuration,
   planIssue,
@@ -351,6 +351,7 @@ function Tracks({
 
 export default function ProjectTimeline({
   projectId,
+  viewerId,
   video,
   materials,
   onDirty,
@@ -363,6 +364,7 @@ export default function ProjectTimeline({
   locked = false,
 }: {
   projectId: string;
+  viewerId?: string;
   video?: ProjectVideo;
   materials: Material[];
   onDirty: (dirty: boolean) => void;
@@ -380,7 +382,7 @@ export default function ProjectTimeline({
 }) {
   const [committed, setPlan] = useState<EditablePlan>(() =>
     video
-      ? editPlan(video.plan)
+      ? openSavedPlan(video.plan)
       : { format: "9:16", scenes: [newGraphicScene("blank")] },
   );
   const [preview, setPreview] = useState<EditablePlan>();
@@ -889,7 +891,8 @@ export default function ProjectTimeline({
             {scene?.graphic && !action && !catalog && (
               <fieldset disabled={busy}>
                 <LayerInspector
-                  key={scene.id}
+                  key={`${viewerId}:${scene.id}`}
+                  viewerId={viewerId}
                   layers={layers}
                   selected={chosen?.id}
                   select={selectLayer}

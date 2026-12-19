@@ -45,7 +45,30 @@ test("graphic scenes export matching MP4 and poster in all three frame formats",
                   motion: "move",
                   dx: 12,
                 },
-                { ...createLayer("player"), y: 76, height: 16 },
+                {
+                  ...createLayer("player"),
+                  skin: "night",
+                  bars: 18,
+                  y: 76,
+                  height: 16,
+                },
+                {
+                  ...createLayer("face"),
+                  expression: "wink",
+                  accent: "sparkles",
+                  x: 65,
+                  y: 13,
+                  width: 16,
+                  height: 16,
+                },
+                {
+                  ...createLayer("record"),
+                  x: 35,
+                  y: 13,
+                  width: 16,
+                  height: 16,
+                  accent: "rays",
+                },
               ],
               title:
                 "Создавайте короткие ролики из текста, уточняйте детали монтажа и сразу смотрите результат в Cutroom",
@@ -78,6 +101,13 @@ test("graphic scenes export matching MP4 and poster in all three frame formats",
     assert.ok(
       data[sample] > 200 && data[sample + 1] < 100,
       "rendered graphic layer",
+    );
+    const cheek =
+      (Math.floor(height * 0.21) * width + Math.floor(width * 0.73)) *
+      info.channels;
+    assert.ok(
+      data[cheek] > 210 && data[cheek + 1] > 150 && data[cheek + 2] < 150,
+      "yellow face",
     );
     let textPixels = 0;
     for (let y = 0; y < height; y++) {
