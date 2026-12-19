@@ -373,6 +373,7 @@ export default function ProjectPlayer({
   materials: Material[];
   target?: Target;
 }) {
+  const { width, height } = frameDimensions[plan.format ?? "9:16"];
   const urls = useMemo(
     () => Object.fromEntries(materials.map(({ id, url }) => [id, url])),
     [materials],
@@ -390,7 +391,9 @@ export default function ProjectPlayer({
         controls={!target}
         clickToPlay={!target}
         spaceKeyToPlayOrPause={!target}
-        style={{ width: "min(100%, var(--preview-width, 320px))" }}
+        style={{
+          width: `min(100%, calc(var(--preview-height, 68dvh) * ${width / height}))`,
+        }}
       />
     </div>
   );

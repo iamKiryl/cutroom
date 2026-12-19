@@ -3,6 +3,7 @@ import {
   type CSSProperties,
   type RefObject,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -311,7 +312,8 @@ export default function ProjectTimeline({
   const [catalog, setCatalog] = useState(false);
   const [template, setTemplate] =
     useState<NonNullable<Scene["graphic"]>["template"]>("title");
-  const history = useRef<{ undo: EditablePlan[]; redo: EditablePlan[] }>({
+  type Snapshot = { plan: EditablePlan; selection: Selection; frame: number };
+  const history = useRef<{ undo: Snapshot[]; redo: Snapshot[] }>({
     undo: [],
     redo: [],
   });
@@ -354,6 +356,64 @@ export default function ProjectTimeline({
     return () => onDirty(false);
   }, [dirty, isSaving, onDirty]);
 
+  const pendingFrame = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (pendingFrame.current === null) return;
+    const frame = pendingFrame.current;
+    pendingFrame.current = null;
+    const duration = planDuration(committed);
+    if (duration) {
+      player.current?.pause();
+      player.current?.seekTo(Math.min(duration - 1, frame));
+    }
+  }, [committed]);
+
+  useEffect(() => {
+    const current = player.current;
+    if (!current) return;
+    const sync = ({ detail: { frame } }: { detail: { frame: number } }) => {
+      if (gesture.current || pendingFrame.current !== null) return;
+      const index = committed.scenes.findIndex(
+        (scene, i) =>
+          frame < sceneOffset(committed, i) + scene.durationInFrames,
+      );
+      if (index >= 0 && index !== selection.scene) {
+        setSelection({ scene: index, effect: null });
+        setTargeting(false);
+      }
+    };
+    current.addEventListener("frameupdate", sync);
+    current.addEventListener("seeked", sync);
+    return () => {
+      current.removeEventListener("frameupdate", sync);
+      current.removeEventListener("seeked", sync);
+    };
+  }, [committed, selection.scene]);
+
+  function snapshot(): Snapshot {
+    return {
+      plan: committed,
+      selection,
+      frame: player.current?.getCurrentFrame() ?? 0,
+    };
+  }
+
+  function focusScene(
+    next: EditablePlan,
+    index: number,
+    localFrame = 0,
+    effect: number | null = null,
+  ) {
+    const item = next.scenes[index];
+    pendingFrame.current = item
+      ? sceneOffset(next, index) +
+        Math.max(0, Math.min(localFrame, item.durationInFrames - 1))
+      : 0;
+    setSelection({ scene: index, effect });
+    setTargeting(false);
+  }
+
+  // Seek after the player has received the new duration.
   function seek(value: number) {
     const position = Math.max(0, Math.min(total - 1, value));
     player.current?.pause();
@@ -374,7 +434,7 @@ export default function ProjectTimeline({
 
   function edit(next: EditablePlan) {
     if (busy || saving.current || next === committed) return;
-    history.current.undo.push(committed);
+    history.current.undo.push(snapshot());
     history.current.redo = [];
     setPlan(next);
     setMessage("");
@@ -385,15 +445,11 @@ export default function ProjectTimeline({
     if (busy || saving.current) return;
     const next = history.current[direction].pop();
     if (!next) return;
-    history.current[direction === "undo" ? "redo" : "undo"].push(committed);
-    setPlan(next);
-    setSelection({
-      scene: Math.max(0, Math.min(selection.scene, next.scenes.length - 1)),
-      effect: null,
-    });
+    history.current[direction === "undo" ? "redo" : "undo"].push(snapshot());
+    pendingFrame.current = next.frame;
+    setPlan(next.plan);
+    setSelection(next.selection);
     setTargeting(false);
-    if ((player.current?.getCurrentFrame() ?? 0) >= planDuration(next))
-      seek(planDuration(next) - 1);
   }
 
   function drag(
@@ -440,9 +496,16 @@ export default function ProjectTimeline({
     setDropFrame(undefined);
     if (cancelled || next.plan === active.plan) return;
     edit(next.plan);
-    setSelection(next.selection);
-    setTargeting(false);
-    seek(Math.min(active.frame, planDuration(next.plan) - 1));
+    const local =
+      active.frame - sceneOffset(active.plan, active.selection.scene);
+    const effect = next.selection.effect;
+    const item = next.plan.scenes[next.selection.scene];
+    focusScene(
+      next.plan,
+      next.selection.scene,
+      effect === null ? local : item.actions[effect].startFrame,
+      effect,
+    );
   }
 
   function updateScene(change: (scene: Scene) => Scene) {
@@ -472,14 +535,15 @@ export default function ProjectTimeline({
       scenes[next],
       scenes[selection.scene],
     ];
-    edit({ ...plan, scenes });
-    setSelection({ ...selection, scene: next });
-    seek(
-      scenes
-        .slice(0, next)
-        .reduce((frames, item) => frames + item.durationInFrames, 0),
+    const updated = { ...plan, scenes };
+    edit(updated);
+    focusScene(
+      updated,
+      next,
+      (player.current?.getCurrentFrame() ?? 0) -
+        sceneOffset(plan, selection.scene),
+      selection.effect,
     );
-    setTargeting(false);
     setMessage("");
     setError("");
   }
@@ -721,12 +785,12 @@ export default function ProjectTimeline({
                 type="button"
                 disabled={plan.scenes.length >= 10}
                 onClick={() => {
-                  edit({
+                  const updated = {
                     ...plan,
                     scenes: [...plan.scenes, newGraphicScene(template)],
-                  });
-                  setSelection({ scene: plan.scenes.length, effect: null });
-                  setTargeting(false);
+                  };
+                  edit(updated);
+                  focusScene(updated, plan.scenes.length);
                 }}
               >
                 Добавить сцену
@@ -829,16 +893,15 @@ export default function ProjectTimeline({
                         const scenes = plan.scenes.filter(
                           (_, index) => index !== selection.scene,
                         );
-                        edit({ ...plan, scenes });
-                        setSelection({
-                          scene: Math.max(
+                        const updated = { ...plan, scenes };
+                        edit(updated);
+                        focusScene(
+                          updated,
+                          Math.max(
                             0,
                             Math.min(selection.scene, scenes.length - 1),
                           ),
-                          effect: null,
-                        });
-                        setTargeting(false);
-                        seek(0);
+                        );
                       }}
                     >
                       Удалить сцену
@@ -858,14 +921,13 @@ export default function ProjectTimeline({
                         )
                       )
                         return;
+                      pendingFrame.current = Math.min(
+                        player.current?.getCurrentFrame() ?? 0,
+                        sceneOffset(plan, selection.scene) +
+                          durationInFrames -
+                          1,
+                      );
                       updateScene((item) => ({ ...item, durationInFrames }));
-                      if (
-                        (player.current?.getCurrentFrame() ?? 0) >=
-                        total - scene.durationInFrames + durationInFrames
-                      )
-                        seek(
-                          total - scene.durationInFrames + durationInFrames - 1,
-                        );
                     }}
                   />
                   <button
