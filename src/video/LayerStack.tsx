@@ -180,6 +180,35 @@ export function LayerStack({
         if (event.target === event.currentTarget) editing?.select();
       }}
     >
+      {draft?.map(
+        (l) =>
+          l.id === editing?.selected && (
+            <AbsoluteFill key={l.id} style={{ pointerEvents: "none" }}>
+              {Math.abs(l.x + l.width / 2 - 50) < 0.1 && (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: "50%",
+                    height: "100%",
+                    width: 3,
+                    background: "#bcafff",
+                  }}
+                />
+              )}
+              {Math.abs(l.y + l.height / 2 - 50) < 0.1 && (
+                <div
+                  style={{
+                    position: "absolute",
+                    top: "50%",
+                    width: "100%",
+                    height: 3,
+                    background: "#bcafff",
+                  }}
+                />
+              )}
+            </AbsoluteFill>
+          ),
+      )}
       {(draft ?? layers).map((l) => {
         const pose = layerPose(l, time);
         if (!pose.visible) return null;

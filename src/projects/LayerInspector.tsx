@@ -278,6 +278,42 @@ export function LayerInspector({
                   layer.motion !== "none" &&
                   number("Повторы", "repeat", 1, 1, 20)}
               </div>
+              {layer.group && layer.motion !== "type" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const {
+                      motion,
+                      dx,
+                      dy,
+                      repeat,
+                      start,
+                      end,
+                      fadeIn,
+                      fadeOut,
+                    } = layer;
+                    commit(
+                      layers.map((item) =>
+                        item.group === layer.group && !item.locked
+                          ? {
+                              ...item,
+                              motion,
+                              dx,
+                              dy,
+                              repeat,
+                              start,
+                              end,
+                              fadeIn,
+                              fadeOut,
+                            }
+                          : item,
+                      ),
+                    );
+                  }}
+                >
+                  Применить анимацию к группе
+                </button>
+              )}
               <small>
                 Начало и конец — доли сцены. Переходы — доли времени объекта.
               </small>
@@ -296,7 +332,7 @@ export function LayerInspector({
                 {number("X, %", "x")}
                 {number("Y, %", "y")}
                 {number("Угол, °", "angle", 0, -360, 360)}
-                {number("Видимость, %", "opacity", 100)}
+                {number("Непрозрачность, %", "opacity", 100)}
               </div>
               <div className="timeline-fields">
                 <button

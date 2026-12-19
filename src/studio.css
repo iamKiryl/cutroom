@@ -243,14 +243,14 @@ body:has(.studio) .site-header {
   overflow: auto;
 }
 .timeline-dock .timeline-scroll {
-  min-height: 80px;
+  min-height: 58px;
 }
 .timeline-dock .timeline-clock {
   font-size: 12px;
 }
 .timeline-dock .timeline-toolbar {
   align-items: center;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
 }
 .timeline-dock .timeline-scrub {
   display: flex;
@@ -279,7 +279,7 @@ body:has(.studio) .site-header {
   border-radius: 6px;
 }
 .studio .timeline-grid {
-  min-width: 420px;
+  min-width: 260px;
 }
 .studio .timeline-handle {
   background: transparent;
@@ -333,10 +333,10 @@ body:has(.studio) .site-header {
   .timeline-dock {
     grid-row: 3;
     padding: 6px 10px;
-    max-height: 31dvh;
+    max-height: 35dvh;
   }
   .timeline-dock .timeline-tracks {
-    max-height: 16dvh;
+    max-height: 18dvh;
   }
   .save-strip {
     margin: 0;
@@ -344,8 +344,8 @@ body:has(.studio) .site-header {
   }
   .save-strip .transport {
     order: 2;
-    flex-wrap: nowrap;
-    overflow-x: auto;
+    flex-wrap: wrap;
+    justify-content: space-between;
     white-space: nowrap;
     width: 100%;
   }
@@ -435,4 +435,54 @@ body:has(.studio) .site-header {
 }
 .studio .timeline-item[aria-pressed="true"] {
   border-color: var(--accent);
+}
+
+.studio .transport .mini-action span {
+  font-size: 19px;
+  line-height: 1;
+  display: block;
+}
+.studio .transport .mini-action {
+  min-width: 30px;
+}
+.scene-item .swatch {
+  width: 20px;
+  height: 30px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px #ffffff18;
+  flex-shrink: 0;
+}
+.studio .timeline-scroll {
+  scrollbar-width: thin;
+}
+@media (max-width: 750px) {
+  .studio .transport .mini-action {
+    min-width: 26px;
+  }
+  .studio .transport button {
+    padding: 4px;
+    font-size: 12px;
+  }
+  .studio .timeline-toolbar {
+    gap: 4px;
+  }
+  .studio .timeline-toolbar button:not(:disabled) {
+    padding: 4px;
+  }
+  .studio .timeline-track {
+    height: 46px;
+  }
+  .studio .timeline-scroll {
+    min-height: 47px;
+  }
+  .studio .save-strip .transport {
+    gap: 0;
+  }
+  .studio .transport .chat-material {
+    font-size: 11px;
+  }
+  .studio .timeline-scrub {
+    font-size: 0;
+    gap: 0;
+  }
 }

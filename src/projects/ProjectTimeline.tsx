@@ -157,6 +157,19 @@ function Tracks({
     cancelled: boolean,
   ) => void;
 }) {
+  const [zoom, setZoom] = useState(1);
+  const scroll = useRef<HTMLDivElement>(null);
+  const selectedScene = selection.scene;
+  useEffect(() => {
+    const rail = scroll.current;
+    const block =
+      rail?.querySelectorAll<HTMLElement>(".scene-block")[selectedScene];
+    if (!rail || !block) return;
+    const rect = block.getBoundingClientRect();
+    const viewport = rail.getBoundingClientRect();
+    if (rect.left < viewport.left || rect.right > viewport.right)
+      rail.scrollLeft += rect.left - viewport.left - 12;
+  }, [selectedScene]);
   const [currentFrame, setFrame] = useState(0);
   useEffect(() => {
     const current = player.current;
@@ -190,7 +203,7 @@ function Tracks({
     };
   });
   const laneCount = Math.max(
-    1,
+    0,
     ...scenes.map(({ scene }) => scene.actions.length),
   );
   return (
@@ -216,9 +229,23 @@ function Tracks({
         <span className="timeline-clock">
           {currentTime} / {endTime} с
         </span>
+        <button
+          type="button"
+          title="Масштаб шкалы"
+          aria-label="Масштаб шкалы"
+          onClick={() => setZoom(zoom === 4 ? 1 : zoom * 2)}
+        >
+          {zoom}×
+        </button>
       </div>
-      <div className="timeline-scroll">
-        <div className="timeline-grid">
+      <div className="timeline-scroll" ref={scroll}>
+        <div
+          className="timeline-grid"
+          style={{
+            width: `${zoom * 100}%`,
+            minWidth: Math.max(260, scenes.length * 90 + 70),
+          }}
+        >
           <strong>Сцены</strong>
           <div className="timeline-track scenes-track">
             {scenes.map(({ scene, material, start }, index) => (
@@ -237,6 +264,12 @@ function Tracks({
                 }
               >
                 {material && <img src={material.url} alt="" />}
+                {scene.graphic && (
+                  <span
+                    className="swatch"
+                    style={{ background: scene.graphic.background }}
+                  />
+                )}
                 <span>
                   <b>
                     {index + 1}.{" "}
@@ -250,43 +283,57 @@ function Tracks({
               </TimelineBlock>
             ))}
           </div>
-          <strong>Эффекты</strong>
-          <div className="timeline-effects" style={{ height: laneCount * 28 }}>
-            {scenes.flatMap(({ scene, start }, sceneIndex) =>
-              sceneActions(scene).map(({ effect, key }, effectIndex) => {
-                const first =
-                  start +
-                  Math.min(scene.durationInFrames - 1, effect.startFrame);
-                const end =
-                  start + Math.min(scene.durationInFrames, effect.endFrame);
-                return (
-                  <TimelineBlock
-                    disabled={disabled}
-                    kind="effect"
-                    key={`${start}-${key}`}
-                    enabled={effect.enabled}
-                    style={{
-                      ...trackPosition(first, Math.max(1, end - first), total),
-                      top: effectIndex * 28,
-                    }}
-                    selected={
-                      selection.scene === sceneIndex &&
-                      selection.effect === effectIndex
-                    }
-                    label={`${effectCatalog[effect.kind].label}, сцена ${sceneIndex + 1}`}
-                    select={() =>
-                      select({ scene: sceneIndex, effect: effectIndex })
-                    }
-                    drag={(...args) =>
-                      drag({ scene: sceneIndex, effect: effectIndex }, ...args)
-                    }
-                  >
-                    {effectCatalog[effect.kind].label}
-                  </TimelineBlock>
-                );
-              }),
-            )}
-          </div>
+          {laneCount > 0 && (
+            <>
+              <strong>Эффекты</strong>
+              <div
+                className="timeline-effects"
+                style={{ height: laneCount * 28 }}
+              >
+                {scenes.flatMap(({ scene, start }, sceneIndex) =>
+                  sceneActions(scene).map(({ effect, key }, effectIndex) => {
+                    const first =
+                      start +
+                      Math.min(scene.durationInFrames - 1, effect.startFrame);
+                    const end =
+                      start + Math.min(scene.durationInFrames, effect.endFrame);
+                    return (
+                      <TimelineBlock
+                        disabled={disabled}
+                        kind="effect"
+                        key={`${start}-${key}`}
+                        enabled={effect.enabled}
+                        style={{
+                          ...trackPosition(
+                            first,
+                            Math.max(1, end - first),
+                            total,
+                          ),
+                          top: effectIndex * 28,
+                        }}
+                        selected={
+                          selection.scene === sceneIndex &&
+                          selection.effect === effectIndex
+                        }
+                        label={`${effectCatalog[effect.kind].label}, сцена ${sceneIndex + 1}`}
+                        select={() =>
+                          select({ scene: sceneIndex, effect: effectIndex })
+                        }
+                        drag={(...args) =>
+                          drag(
+                            { scene: sceneIndex, effect: effectIndex },
+                            ...args,
+                          )
+                        }
+                      >
+                        {effectCatalog[effect.kind].label}
+                      </TimelineBlock>
+                    );
+                  }),
+                )}
+              </div>
+            </>
+          )}
           <div className="timeline-cursor" aria-hidden="true">
             <span style={{ left: `${(100 * frame) / total}%` }} />
             {dropFrame !== undefined && (
@@ -319,7 +366,7 @@ export default function ProjectTimeline({
   video?: ProjectVideo;
   materials: Material[];
   onDirty: (dirty: boolean) => void;
-  onSaved: () => Promise<void>;
+  onSaved: (id: string) => Promise<void>;
   onBack?: () => void;
   viewing: boolean;
   showProperties: () => void;
@@ -363,18 +410,9 @@ export default function ProjectTimeline({
     effect: null,
   });
   const [targeting, setTargeting] = useState<boolean | "sample">(false);
-  useEffect(() => {
-    if (!targeting) return;
-    const cancel = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setTargeting(false);
-    };
-    window.addEventListener("keydown", cancel);
-    return () => window.removeEventListener("keydown", cancel);
-  }, [targeting]);
   const [isSaving, setBusy] = useState(false);
   const busy = locked || isSaving;
   const saving = useRef(false);
-  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const player = useRef<PlayerRef>(null);
   const total = planDuration(plan);
@@ -525,6 +563,8 @@ export default function ProjectTimeline({
   }
 
   function select(next: Selection) {
+    setCatalog(false);
+    inspector.current?.scrollTo(0, 0);
     showProperties();
     setLayerId(undefined);
     setTargeting(false);
@@ -543,7 +583,6 @@ export default function ProjectTimeline({
     history.current.undo.push(snapshot());
     history.current.redo = [];
     setPlan(next);
-    setMessage("");
     setError("");
   }
 
@@ -615,7 +654,6 @@ export default function ProjectTimeline({
   }
 
   function updateScene(change: (scene: Scene) => Scene) {
-    setMessage("");
     setError("");
     edit({
       ...plan,
@@ -650,7 +688,6 @@ export default function ProjectTimeline({
         sceneOffset(plan, selection.scene),
       selection.effect,
     );
-    setMessage("");
     setError("");
   }
 
@@ -659,7 +696,6 @@ export default function ProjectTimeline({
     saving.current = true;
     setBusy(true);
     setTargeting(false);
-    setMessage("");
     setError("");
     try {
       const result = await api<ProjectVideo>(
@@ -672,8 +708,7 @@ export default function ProjectTimeline({
       );
       setBase(result);
       setSaved(plan);
-      setMessage("Монтаж сохранён.");
-      await onSaved();
+      await onSaved(result.id);
     } catch (error) {
       setError(errorMessage(error));
     } finally {
@@ -1001,6 +1036,20 @@ export default function ProjectTimeline({
                     <div className="timeline-fields">
                       <button
                         type="button"
+                        disabled={plan.scenes.length >= 10}
+                        onClick={() => {
+                          const copy = { ...scene, id: crypto.randomUUID() };
+                          const scenes = [...plan.scenes];
+                          scenes.splice(selection.scene + 1, 0, copy);
+                          const updated = { ...plan, scenes };
+                          edit(updated);
+                          focusScene(updated, selection.scene + 1);
+                        }}
+                      >
+                        Дублировать сцену
+                      </button>
+                      <button
+                        type="button"
                         disabled={scene.actions.length >= 20}
                         onClick={() => {
                           updateScene((item) => ({
@@ -1221,6 +1270,8 @@ export default function ProjectTimeline({
               <div className="timeline-fields transport">
                 {!materialsInPlan.length && (
                   <button
+                    aria-label="Добавить сцену"
+                    title="Добавить сцену"
                     type="button"
                     disabled={busy || plan.scenes.length >= 10}
                     onClick={() => {
@@ -1235,11 +1286,13 @@ export default function ProjectTimeline({
                       focusScene(updated, plan.scenes.length);
                     }}
                   >
-                    Добавить сцену
+                    <span aria-hidden="true">＋ Сцена</span>
                   </button>
                 )}
 
                 <button
+                  aria-label="Добавить эффект"
+                  title="Добавить эффект"
                   type="button"
                   disabled={busy || !scene}
                   aria-expanded={catalog}
@@ -1250,37 +1303,49 @@ export default function ProjectTimeline({
                     setCatalog(!catalog);
                   }}
                 >
-                  Добавить эффект
+                  <span aria-hidden="true">＋ Эффект</span>
                 </button>
                 <button
+                  className="mini-action"
+                  aria-label="Кадр назад"
+                  title="Кадр назад"
                   type="button"
                   onClick={() =>
                     seek((player.current?.getCurrentFrame() ?? 0) - 1)
                   }
                 >
-                  Кадр назад
+                  <span aria-hidden="true">‹</span>
                 </button>
                 <button
+                  className="mini-action"
+                  aria-label="Кадр вперёд"
+                  title="Кадр вперёд"
                   type="button"
                   onClick={() =>
                     seek((player.current?.getCurrentFrame() ?? 0) + 1)
                   }
                 >
-                  Кадр вперёд
+                  <span aria-hidden="true">›</span>
                 </button>
                 <button
+                  className="mini-action"
+                  aria-label="Отменить"
+                  title="Отменить"
                   type="button"
                   disabled={busy || !history.current.undo.length}
                   onClick={() => goHistory("undo")}
                 >
-                  Отменить
+                  <span aria-hidden="true">↶</span>
                 </button>
                 <button
+                  className="mini-action"
+                  aria-label="Повторить"
+                  title="Повторить"
                   type="button"
                   disabled={busy || !history.current.redo.length}
                   onClick={() => goHistory("redo")}
                 >
-                  Повторить
+                  <span aria-hidden="true">↷</span>
                 </button>
                 <label className="chat-material">
                   <input
@@ -1291,20 +1356,21 @@ export default function ProjectTimeline({
                   Привязка
                 </label>
               </div>
-              <span className="muted">
+              <span role="status" className="muted">
                 {dirty ? "Есть изменения" : video ? "Сохранено" : "Черновик"}
               </span>
               {scene && issue && <p role="alert">{issue}</p>}
               {error && <p role="alert">{error}</p>}
-              {message && <p role="status">{message}</p>}
               <div className="timeline-fields">
                 <button
+                  aria-label="Сохранить монтаж"
+                  title="Сохранить монтаж"
                   className="primary"
                   type="button"
                   disabled={!dirty || !!issue || busy}
                   onClick={save}
                 >
-                  Сохранить монтаж
+                  <span aria-hidden="true">Сохранить</span>
                 </button>
                 {dirty && (
                   <button
@@ -1317,7 +1383,6 @@ export default function ProjectTimeline({
                       setTargeting(false);
                       seek(0);
                       setError("");
-                      setMessage("");
                     }}
                   >
                     Сбросить правки

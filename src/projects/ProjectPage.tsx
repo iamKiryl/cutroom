@@ -111,6 +111,10 @@ export function ProjectPage({
   const revisionRequest = useRef<{ submissionId: string; baseId: string }>(
     null,
   );
+  const [localSave, setLocalSave] = useState<{
+    id: string;
+    editorKey: string;
+  }>();
   const [selectedVersion, setSelectedVersion] = useState<string | null>(null);
   const [focus, setFocus] = useState<{
     sceneId: string;
@@ -147,6 +151,10 @@ export function ProjectPage({
   const version =
     editing?.versions.find(({ id }) => id === selectedVersion) ??
     editing?.versions[0];
+  const editorKey =
+    localSave && localSave.id === version?.id
+      ? localSave.editorKey
+      : (version?.id ?? id);
   const demo = project?.preview === "audio-player";
   const publicVideo =
     project && "videoUrl" in project ? project.videoUrl : undefined;
@@ -268,11 +276,6 @@ export function ProjectPage({
               </button>
             </div>
           )}
-          {!viewing && version && (
-            <button type="button" onClick={() => setPanel("Версии и экспорт")}>
-              Экспорт
-            </button>
-          )}
         </header>
       )}
       {!studio && (
@@ -337,7 +340,7 @@ export function ProjectPage({
             ) : editing && (version || manualProjectId === editing.id) ? (
               <Suspense fallback={<p role="status">Загрузка видео…</p>}>
                 <ProjectTimeline
-                  key={version?.id ?? editing.id}
+                  key={editorKey}
                   viewing={viewing}
                   onFocusLayer={setFocus}
                   showProperties={() => setPanel("Свойства")}
@@ -345,7 +348,10 @@ export function ProjectPage({
                   video={version}
                   materials={editing.materials}
                   onDirty={setHasUnsavedEdit}
-                  onSaved={refresh}
+                  onSaved={async (savedId) => {
+                    setLocalSave({ id: savedId, editorKey });
+                    await refresh();
+                  }}
                   onBack={
                     version ? undefined : () => setManualProjectId(undefined)
                   }
