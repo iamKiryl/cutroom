@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { ApiError, api, errorMessage, json, useResource } from "./api";
+import { Link, navigate, Skeleton, useDraftGuard } from "./navigation";
 import { ProjectChat } from "./ProjectChat";
 import { ProjectMaterials } from "./ProjectMaterials";
 import { ProjectVersions } from "./ProjectVersions";
@@ -57,7 +58,7 @@ function ProjectEditor({
     setError("");
     try {
       await api(path, { method: "DELETE" });
-      location.assign("/?filter=mine");
+      navigate("/?filter=mine", true);
     } catch (error) {
       setError(errorMessage(error));
       setBusy(false);
@@ -125,6 +126,7 @@ export function ProjectPage({
   const [viewing, setViewing] = useState(false);
   const [manualProjectId, setManualProjectId] = useState<string>();
   const [hasUnsavedEdit, setHasUnsavedEdit] = useState(false);
+  useDraftGuard(hasUnsavedEdit);
   const [updated, setUpdated] = useState<Workspace>();
   const [shareStatus, setShareStatus] = useState("");
   const [showLink, setShowLink] = useState(false);
@@ -145,7 +147,7 @@ export function ProjectPage({
     },
     [id, viewer],
   );
-  const { data, error } = useResource(load);
+  const { data, error, retry } = useResource(load);
   const project = updated ?? data;
   const editing = project && "materials" in project ? project : null;
   const version =
@@ -201,7 +203,9 @@ export function ProjectPage({
             error instanceof ApiError &&
             [401, 403, 404].includes(error.status)
           ) {
-            location.reload();
+            window.clearInterval(timer);
+            setUpdated(undefined);
+            retry();
           } else {
             setPollError("Не удалось обновить статус. Повторяем запрос…");
           }
@@ -212,7 +216,7 @@ export function ProjectPage({
       window.clearInterval(timer);
       controller.abort();
     };
-  }, [working, refresh]);
+  }, [working, refresh, retry]);
 
   const studio = !!editing && !demo;
   const hasEditor = !!version || manualProjectId === editing?.id;
@@ -254,9 +258,9 @@ export function ProjectPage({
     <main className={studio ? "studio" : "shell"} data-viewing={viewing}>
       {studio && (
         <header className="studio-bar">
-          <a href="/" className="brand" aria-label="Cutroom · Все проекты">
+          <Link href="/" className="brand" aria-label="Cutroom · Все проекты">
             Cutroom
-          </a>
+          </Link>
           <h1>{project?.title}</h1>
           {hasEditor && !historical && (
             <div className="mode-switch">
@@ -279,12 +283,19 @@ export function ProjectPage({
         </header>
       )}
       {!studio && (
-        <a className="back" href="/">
+        <Link className="back" href="/">
           ← Все проекты
-        </a>
+        </Link>
       )}
-      {error && <p role="alert">{error}</p>}
-      {!project && !error && <p role="status">Загрузка проекта…</p>}
+      {error && (
+        <p role="alert">
+          {error}{" "}
+          <button type="button" onClick={retry}>
+            Повторить
+          </button>
+        </p>
+      )}
+      {!project && !error && <Skeleton />}
       {project && (
         <>
           {!studio && (
@@ -334,11 +345,11 @@ export function ProjectPage({
             data-panel={panel === "" && hasEditor ? "" : activePanel}
           >
             {demo ? (
-              <Suspense fallback={<p role="status">Загрузка видео…</p>}>
+              <Suspense fallback={<Skeleton />}>
                 <DemoPlayer />
               </Suspense>
             ) : editing && (version || manualProjectId === editing.id) ? (
-              <Suspense fallback={<p role="status">Загрузка видео…</p>}>
+              <Suspense fallback={<Skeleton />}>
                 <ProjectTimeline
                   key={editorKey}
                   viewing={viewing}

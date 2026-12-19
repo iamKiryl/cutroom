@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -38,19 +38,29 @@ export function errorMessage(error: unknown) {
 }
 
 export function useResource<T>(load: (signal: AbortSignal) => Promise<T>) {
-  const [state, setState] = useState<{ data?: T; error?: string }>({});
+  const [attempt, retry] = useState(0);
+  const [state, setState] = useState<{
+    data?: T;
+    error?: string;
+    source?: typeof load;
+    attempt?: number;
+  }>({});
   useEffect(() => {
     const controller = new AbortController();
     setState({});
     load(controller.signal)
       .then((data) => {
-        if (!controller.signal.aborted) setState({ data });
+        if (!controller.signal.aborted)
+          setState({ data, source: load, attempt });
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted)
-          setState({ error: errorMessage(error) });
+          setState({ error: errorMessage(error), source: load, attempt });
       });
     return () => controller.abort();
-  }, [load]);
-  return state;
+  }, [load, attempt]);
+  return {
+    ...(state.source === load && state.attempt === attempt ? state : {}),
+    retry: useCallback(() => retry((n) => n + 1), []),
+  };
 }

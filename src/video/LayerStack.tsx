@@ -1,6 +1,7 @@
 import { type PointerEvent, useRef, useState } from "react";
 import { AbsoluteFill, Img, useCurrentFrame, useVideoConfig } from "remotion";
 import { Face, RecordDisc, Surround } from "./AnimatedObjects";
+import { Dialogue } from "./ChatBubbles";
 import { axisLimits, keepInFrame, type Layer, layerPose } from "./layers";
 import { typingFonts } from "./typing-style";
 
@@ -309,7 +310,8 @@ export function LayerStack({
             onPointerCancel={cancel}
             onLostPointerCapture={cancel}
             onDoubleClick={() => {
-              if (l.kind === "text" || l.kind === "player") editing?.editText();
+              if (l.kind === "chat" || l.kind === "text" || l.kind === "player")
+                editing?.editText();
             }}
           >
             <AbsoluteFill
@@ -379,6 +381,8 @@ export function LayerStack({
                     <RecordDisc color={l.color} />
                   )}
                 </div>
+              ) : l.kind === "chat" ? (
+                <Dialogue layer={l} progress={pose.progress} />
               ) : l.kind === "player" ? (
                 <RetroPlayer layer={l} progress={pose.progress} />
               ) : (

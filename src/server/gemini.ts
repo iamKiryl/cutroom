@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import sharp from "sharp";
 import { z } from "zod";
@@ -8,6 +9,7 @@ import {
   type FrameFormat,
   openSavedPlan,
   planDuration,
+  planIssue,
   type VideoPlan,
 } from "../video/project-plan.ts";
 import {
@@ -114,6 +116,35 @@ export function createGeminiPlanner({
     if (!/^[a-z0-9][a-z0-9.-]*$/i.test(model))
       throw new GenerationError("Проверьте настройку GEMINI_MODEL.");
     const graphic = !images.length;
+    // Gemini sometimes emits UUID-shaped labels with invalid variant bits.
+    // Bind these only for a new graphic project, never for a saved scene/object.
+    const newGraphics = graphic && !base;
+    const wantsChat =
+      /переписк|диалог|мессенджер|(?:^|[^а-яё])чат(?:а|е|ом|ы)?(?![а-яё])/i.test(
+        brief,
+      );
+    const wantsFaces =
+      newGraphics &&
+      !wantsChat &&
+      /смайл/i.test(brief) &&
+      !/(без|убери|удали|не добавляй)\s+смайл/i.test(brief);
+    const availableIds = newGraphics
+      ? Array.from({ length: 10 }, () => randomUUID())
+      : [];
+    const aliases = new Map<string, string>();
+    function sceneKey(value: unknown) {
+      if (
+        !newGraphics ||
+        typeof value !== "string" ||
+        !value.trim() ||
+        value.length > 100 ||
+        z.uuid().safeParse(value).success
+      )
+        return value;
+      const key = aliases.get(value) ?? randomUUID();
+      aliases.set(value, key);
+      return key;
+    }
     const sceneLayers = new Map<string, Layer[]>();
 
     if (base)
@@ -199,7 +230,17 @@ export function createGeminiPlanner({
                 : "Действия используют startFrame включительно и endFrame исключительно, относительно своей сцены. Выбирай только видимые на снимках цели. area задаётся в долях изображения: x, y, width и height от 0 до 1.",
               ...(graphic
                 ? [
-                    "Для создания свободной композиции выбери template blank и пустые title и subtitle. Слои создаются и меняются только через edit_object. Типы text, rect, circle, line, icon, face (смайлик, expression smile/wink/love/wow), record (пластинка), player (ретроплеер с эквалайзером и прогрессом). Для плеера text задаёт трек, color акцент, playAt момент запуска, skin silver/night/berry, bars 6–48. motion: none, move, grow, rotate, pulse, type, float, swing. Эффекты вокруг слоя accent: none, sparkles, rays, halo. accentColor #RRGGBB, intensity 0–100, speed 0.25–3. Оставь минимум 10% ширины и высоты слоя в кадре, отрицательные x и y допустимы. start, end, fadeIn, fadeOut, x, y, width, height в процентах. Вызови инструменты для всех правок одним ответом. Не включай layers в итоговый JSON, сервер применит их по sceneId. Сохрани ID сцен со слоями. Если запрос выполнить невозможно, вызови unsupported_request с объяснением по-русски.",
+                    "Для создания свободной композиции выбери template blank и пустые title и subtitle. Слои создаются и меняются только через edit_object. Для переписки используй kind chat и changes.dialogue с репликами «Имя: текст» через перенос строки. До двух участников, 60 сообщений, 4000 символов. theme dark/light/glass, typing и emojiMotion булевы, flip меняет стороны. Типы chat, text, rect, circle, line, icon, face (смайлик, expression smile/wink/love/wow), record (пластинка), player (ретроплеер с эквалайзером и прогрессом). Для плеера text задаёт трек, color акцент, playAt момент запуска, skin silver/night/berry, bars 6–48. motion: none, move, grow, rotate, pulse, type, float, swing. Эффекты вокруг слоя accent: none, sparkles, rays, halo. accentColor #RRGGBB, intensity 0–100, speed 0.25–3. Оставь минимум 10% ширины и высоты слоя в кадре, отрицательные x и y допустимы. start, end, fadeIn, fadeOut, x, y, width, height в процентах. Вызови инструменты для всех правок одним ответом. Не включай layers в итоговый JSON, сервер применит их по sceneId. Сохрани ID сцен со слоями. Если запрос выполнить невозможно, вызови unsupported_request с объяснением по-русски.",
+                  ]
+                : []),
+              ...(newGraphics
+                ? [
+                    `Для нового видео вызывай edit_object с operation add, kind и changes, без objectId. Фон задавай только в graphic.background итоговой сцены, не в changes. Для новых сцен бери id по порядку из списка: ${availableIds.join(", ")}. Вызовы edit_object и effect_* должны использовать тот же sceneId, что и id сцены в итоговом плане. Если инструмент вернул ошибку, повтори только неудачные вызовы. Не повторяй успешные. durationInFrames в effect_* — полная длина сцены, например для 60 кадров укажи startFrame 0, endFrame 10, durationInFrames 60. Если запрошена смена смайликов, используй отдельные сцены с kind face, разными expression и background. Если нужен ритм, используй motion pulse и repeat (целое 1–20), для мягкого затемнения fadeIn и fadeOut (сумма до 100). Если нужна печать в конце, используй слой text с motion type. x и y — левый верхний угол, а не центр.`,
+                  ]
+                : []),
+              ...(wantsFaces
+                ? [
+                    "Бриф требует именно смайлики. Создай слои face через edit_object. Покажи разные выражения smile, wink, love, wow в разных сценах, если указана смена смайликов. При запросе печати создай дополнительный слой text с motion type для финальной фразы. Не используй chat. Не оставляй пустых сцен.",
                   ]
                 : []),
               ...Object.entries(effectCatalog).map(
@@ -249,6 +290,7 @@ export function createGeminiPlanner({
       structured = true,
       forceNamed = false,
       finalize = false,
+      forceObjects = false,
     ): Promise<
       z.infer<typeof responseSchema>["candidates"][number]["content"]["parts"]
     > {
@@ -258,6 +300,16 @@ export function createGeminiPlanner({
         ...(structured ? { generationConfig } : {}),
         ...(finalize
           ? { toolConfig: { functionCallingConfig: { mode: "NONE" } } }
+          : {}),
+        ...(forceObjects
+          ? {
+              toolConfig: {
+                functionCallingConfig: {
+                  mode: "ANY",
+                  allowedFunctionNames: ["edit_object"],
+                },
+              },
+            }
           : {}),
         ...(forceNamed && namedTools.length
           ? {
@@ -334,20 +386,29 @@ export function createGeminiPlanner({
       graphic &&
       (sceneLayers.size > 0 ||
         wantsPlayer ||
-        /смайл|эмодз|пластинк|искр|лучи|фигур|прямоугольник|круг|сло[йя]|объект|анимаци|иконк|знач[оа]к/i.test(
+        wantsChat ||
+        /сообщени|смайл|эмодз|пластинк|искр|лучи|фигур|прямоугольник|круг|сло[йя]|объект|анимаци|иконк|знач[оа]к/i.test(
           brief,
         ));
     let responseParts = await generate(
       !tools || (graphic && !namedTools.length && !objectRequest),
       true,
+      false,
+      !!tools && wantsFaces && !namedTools.length,
     );
     let hasToolResponses = false;
     if (tools) {
       let remainingCalls = 32;
+      const pendingEdits: string[] = [];
+      const repairFailure =
+        "Gemini не смог исправить параметры слоя. Уточните тип объекта, размер и анимацию.";
       for (let round = 0; round < 4; round++) {
         const calls = responseParts.flatMap((part) =>
           part.functionCall ? [part.functionCall] : [],
         );
+        const repairing = pendingEdits.length > 0;
+        if (repairing && calls.length !== pendingEdits.length)
+          throw new GenerationError(repairFailure);
         if (!calls.length) break;
         remainingCalls -= calls.length;
         if (round === 3 || remainingCalls < 0)
@@ -357,9 +418,27 @@ export function createGeminiPlanner({
         contents.push({ role: "model", parts: responseParts });
         const responses = [];
         let validated = false;
+
         for (const { name, args, id } of calls) {
           signal.throwIfAborted();
-          const result = await tools.call(name, args ?? {});
+          const input = { ...args };
+          if (newGraphics && "sceneId" in input)
+            input.sceneId = sceneKey(input.sceneId);
+          // New layer IDs belong to the server. Never rewrite the target of an update.
+          if (name === "edit_object" && input.operation === "add")
+            delete input.objectId;
+          const target = JSON.stringify([
+            input.sceneId,
+            input.operation,
+            input.objectId,
+          ]);
+          if (repairing) {
+            const index = pendingEdits.indexOf(target);
+            if (name !== "edit_object" || index < 0)
+              throw new GenerationError(repairFailure);
+            pendingEdits.splice(index, 1);
+          }
+          const result = await tools.call(name, input);
           if (
             name === "unsupported_request" &&
             typeof result.unsupported === "string"
@@ -367,23 +446,40 @@ export function createGeminiPlanner({
             throw new GenerationError(result.unsupported);
           if (name === "edit_object") {
             const edit = objectResult.safeParse(result);
-            if (!edit.success)
-              throw new GenerationError(
-                "Не удалось применить правку объекта. Проверьте слой и его параметры.",
-              );
-            sceneLayers.set(edit.data.sceneId, edit.data.layers);
+            if (edit.success)
+              sceneLayers.set(edit.data.sceneId, edit.data.layers);
+            else {
+              if (result.error === "Проект недоступен.")
+                throw new GenerationError(
+                  "Проект недоступен. Проверьте доступ к проекту.",
+                );
+              if (typeof result.error !== "string" || repairing || round >= 2)
+                throw new GenerationError(repairFailure);
+              pendingEdits.push(target);
+            }
           }
           validated ||= Boolean(result.action) || name === "edit_object";
           responses.push({
             functionResponse: {
               name,
               ...(id ? { id } : {}),
-              response: result,
+              response:
+                name === "edit_object" && result.error
+                  ? {
+                      ...result,
+                      instruction:
+                        "Исправь только ошибочные вызовы edit_object. Оставь исходные sceneId и operation. Не повторяй успешные вызовы.",
+                    }
+                  : result,
             },
           });
         }
         contents.push({ role: "user", parts: responses });
         hasToolResponses = true;
+        if (pendingEdits.length) {
+          responseParts = await generate(false, false, false, true);
+          continue;
+        }
         responseParts = await generate(true, false, validated);
         if (validated) break;
       }
@@ -394,31 +490,70 @@ export function createGeminiPlanner({
         .map(({ text }) => text ?? "")
         .join("")
         .trim();
-      return JSON.parse(
+      const parsed = JSON.parse(
         body.replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1"),
       );
+      if (newGraphics && Array.isArray(parsed?.scenes)) {
+        for (const scene of parsed.scenes)
+          if (scene && typeof scene === "object") scene.id = sceneKey(scene.id);
+      }
+      return parsed;
     }
     try {
+      const schema = graphic
+        ? base
+          ? graphicRevision
+          : graphicPlan
+        : base
+          ? imageRevision
+          : imagePlan;
+      function checkProposal(value: unknown) {
+        if (newGraphics && hasToolResponses) {
+          const parsed = graphicPlan.safeParse(value);
+          if (!parsed.success)
+            return parsed.error.issues
+              .slice(0, 3)
+              .map((i) => `${i.path.join(".")}: ${i.message}`)
+              .join("; ");
+          const scenes = parsed.data.scenes.map((s) => ({
+            ...s,
+            materialId: null,
+          }));
+          if (
+            [...sceneLayers.keys()].some(
+              (id) => !scenes.some((s) => s.id === id),
+            )
+          )
+            return "Включи каждую сцену со слоями.";
+          return planIssue({ scenes }, [], true);
+        }
+        return schema.safeParse(value).success
+          ? null
+          : "Неверная структура плана.";
+      }
       let proposal: unknown;
       try {
         proposal = parsePlan(responseParts);
-        if (
-          !(
-            graphic
-              ? base
-                ? graphicRevision
-                : graphicPlan
-              : base
-                ? imageRevision
-                : imagePlan
-          ).safeParse(proposal).success &&
-          tools &&
-          !hasToolResponses
-        )
-          throw new Error("Unstructured plan");
+        const issue = checkProposal(proposal);
+        if (issue) throw new Error(issue);
       } catch (error) {
-        if (!tools || hasToolResponses) throw error;
+        if (!tools || (hasToolResponses && !newGraphics)) throw error;
+        if (hasToolResponses) {
+          const detail =
+            error instanceof SyntaxError
+              ? "Ожидается JSON."
+              : error instanceof Error
+                ? error.message
+                : "";
+          contents.at(-1)?.parts.push({
+            text: `Верни только исправленный план на 300 кадров. ${detail} Обязательно используй эти ID сцен со слоями: ${[...sceneLayers.keys()].join(", ")}. Для сцен без заголовка template blank, title и subtitle пустые строки. Без layers, без новых вызовов.`,
+          });
+        }
         proposal = parsePlan(await generate(true, false, true));
+        if (hasToolResponses && checkProposal(proposal))
+          throw new GenerationError(
+            "Не удалось собрать сцены на 10 секунд. Попробуйте сократить число сцен и эффектов.",
+          );
       }
       if (graphic) {
         const parsed = (base ? graphicRevision : graphicPlan).parse(proposal);
@@ -429,6 +564,15 @@ export function createGeminiPlanner({
         )
           throw new GenerationError(
             "Не удалось сопоставить слои со сценами. Исходная версия сохранена.",
+          );
+        if (
+          wantsFaces &&
+          ![...sceneLayers.values()].some((layers) =>
+            layers.some((l) => l.kind === "face"),
+          )
+        )
+          throw new GenerationError(
+            "Gemini не добавил смайлики. Уточните выражения или добавьте слой «Смайлик» вручную.",
           );
         if (
           wantsPlayer &&

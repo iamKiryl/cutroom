@@ -505,3 +505,57 @@ body:has(.studio) .site-header {
   accent-color: var(--accent);
   width: 100%;
 }
+
+.library-title {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  margin: 6px 0 2px;
+  color: var(--muted);
+}
+.studio .insert-grid .block-card:not(:disabled) {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  overflow: hidden;
+  padding: 5px 5px 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.block-card > span:last-child {
+  padding-left: 4px;
+}
+.block-preview {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: 6px;
+  background: #12141b;
+  aspect-ratio: 1080 / 560;
+}
+.preset-list .block-card {
+  max-width: 50%;
+  flex: 1;
+}
+.studio .layer-props textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 110px;
+  font: inherit;
+  line-height: 1.45;
+  background: var(--control);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+}
+.studio .layer-props label.chat-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.studio .layer-props .chat-toggle input {
+  width: 15px;
+  height: 15px;
+  accent-color: #ada4ff;
+}

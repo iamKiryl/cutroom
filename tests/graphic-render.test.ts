@@ -36,6 +36,15 @@ test("graphic scenes export matching MP4 and poster in all three frame formats",
               template: "title",
               layers: [
                 {
+                  ...createLayer("chat"),
+                  x: 7,
+                  y: 21,
+                  width: 24,
+                  height: 22,
+                  color: "#00b5f7",
+                  dialogue: "Я: Привет 👋\nДруг: Да!",
+                },
+                {
                   ...createLayer("rect"),
                   x: 8,
                   y: 8,
@@ -109,15 +118,26 @@ test("graphic scenes export matching MP4 and poster in all three frame formats",
       data[cheek] > 210 && data[cheek + 1] > 150 && data[cheek + 2] < 150,
       "yellow face",
     );
+    let chatPixels = 0;
     let textPixels = 0;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const i = (y * width + x) * info.channels;
+        if (
+          x < width * 0.31 &&
+          y > height * 0.21 &&
+          y < height * 0.43 &&
+          data[i] < 70 &&
+          data[i + 1] > 130 &&
+          data[i + 2] > 195
+        )
+          chatPixels++;
         if (data[i] < 180 || data[i + 1] < 180 || data[i + 2] < 180) continue;
         textPixels++;
         assert.ok(x > 40 && x < width - 40 && y > 40 && y < height - 40);
       }
     }
+    assert.ok(chatPixels > 60, "dialogue bubble");
     assert.ok(textPixels > 800, "poster should contain the bright title");
   }
 });

@@ -1439,3 +1439,129 @@ test("a title cannot silently satisfy a player request", async (t) => {
   assert.match(state.attempts[0].error ?? "", /Плеер не создан/);
   assert.equal(state.versions.length, 0);
 });
+
+test("new graphics bind Gemini's invalid scene UUIDs consistently and repair only failed layers", async (t) => {
+  const key = "b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e";
+  const other = "closing-scene";
+  const invented = randomUUID();
+  const { materialId: _, ...scene } = titleScene("Mix", 150);
+  let rounds = 0;
+  const f = await fixture(t, {
+    planner: createGeminiPlanner({
+      apiKey: "fixture",
+      model: "gemini-3.5-flash-lite",
+      request: async (_url, init) => {
+        const body = JSON.parse(String(init?.body));
+        const call = (sceneId: string, kind: string, changes: object) => ({
+          functionCall: {
+            name: "edit_object",
+            args: {
+              operation: "add",
+              sceneId,
+              kind,
+              changes,
+              objectId: invented,
+            },
+          },
+        });
+        const reply = (...parts: object[]) =>
+          Response.json({
+            candidates: [{ finishReason: "STOP", content: { parts } }],
+          });
+        rounds++;
+        if (rounds === 1) {
+          assert.deepEqual(
+            body.toolConfig.functionCallingConfig.allowedFunctionNames,
+            ["edit_object"],
+          );
+          return reply(
+            call(key, "face", { expression: "wink", motion: "pulse" }),
+            call(other, "text", { motion: "typing", text: "Привет" }),
+          );
+        }
+        if (rounds === 2) {
+          const responses = body.contents[2].parts;
+          assert.equal(responses[0].functionResponse.response.layers.length, 1);
+          assert.ok(responses[1].functionResponse.response.error);
+          assert.equal(
+            body.contents[1].parts[0].functionCall.args.sceneId,
+            key,
+          );
+          assert.deepEqual(
+            body.toolConfig.functionCallingConfig.allowedFunctionNames,
+            ["edit_object"],
+          );
+          return reply(call(other, "text", { motion: "type", text: "Привет" }));
+        }
+        assert.equal(body.toolConfig.functionCallingConfig.mode, "NONE");
+        if (rounds === 3)
+          return geminiPlanResponse({ scenes: [{ ...scene, id: key }] });
+        assert.match(body.contents.at(-1).parts.at(-1).text, /ID сцен/);
+        return geminiPlanResponse({
+          scenes: [
+            { ...scene, id: key },
+            { ...scene, id: other },
+          ],
+        });
+      },
+    }),
+  });
+  await f.request("/workspace/project/chat", f.owner, {
+    brief: "Смайлики под бит и чтобы напечаталось в конце",
+    format: "9:16",
+    submissionId: randomUUID(),
+  });
+  const state = await f.completed();
+  assert.equal(
+    state.attempts.at(-1)?.status,
+    "succeeded",
+    state.attempts.at(-1)?.error ?? "",
+  );
+  assert.equal(rounds, 4);
+  assert.ok(state.video);
+  const [first, last] = editPlan(state.video.plan).scenes;
+  assert.notEqual(first.id, last.id);
+  assert.notEqual(first.id, key);
+  assert.equal(first.graphic?.layers?.length, 1);
+  assert.notEqual(first.graphic?.layers?.[0].id, invented);
+  assert.equal(first.graphic?.layers?.[0].expression, "wink");
+  assert.equal(last.graphic?.layers?.[0].motion, "type");
+});
+test("an unsuccessful repair cannot save a partial or misdirected graphic plan", async (t) => {
+  let rounds = 0;
+  const sceneId = randomUUID();
+  const f = await fixture(t, {
+    planner: createGeminiPlanner({
+      apiKey: "fixture",
+      model: "gemini-3.5-flash-lite",
+      request: async () => {
+        rounds++;
+        const args = {
+          operation: "add",
+          kind: "face",
+          sceneId: rounds === 1 ? sceneId : randomUUID(),
+          changes: { repeat: rounds === 1 ? 0 : 1 },
+        };
+        return Response.json({
+          candidates: [
+            {
+              finishReason: "STOP",
+              content: {
+                parts: [{ functionCall: { name: "edit_object", args } }],
+              },
+            },
+          ],
+        });
+      },
+    }),
+  });
+  await f.request("/workspace/project/chat", f.owner, {
+    brief: "Добавь смайлик",
+    format: "9:16",
+    submissionId: randomUUID(),
+  });
+  const state = await f.completed();
+  assert.equal(rounds, 2);
+  assert.equal(state.versions.length, 0);
+  assert.match(state.attempts.at(-1)?.error ?? "", /параметры слоя/);
+});
