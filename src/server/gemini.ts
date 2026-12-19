@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import sharp from "sharp";
 import { z } from "zod";
+import type { Layer } from "../video/layers.ts";
 import { effectCatalog } from "../video/project-effects.ts";
 import {
   type Action,
@@ -15,6 +16,7 @@ import {
   timedScene,
 } from "../video/project-schema.ts";
 import type { EffectTools } from "./effect-tools.ts";
+import { objectResult } from "./object-tools.ts";
 
 export type SourceImage = { id: string; bytes: Uint8Array };
 export type VideoPlanner = (
@@ -60,7 +62,7 @@ const imageScene = timedScene
   .extend({ materialId: z.string() });
 const graphicScene = timedScene
   .omit({ materialId: true })
-  .extend({ id: z.uuid(), graphic: graphicSchema });
+  .extend({ id: z.uuid(), graphic: graphicSchema.omit({ layers: true }) });
 const revisionAction = actionSchema.extend({
   cursorColor: z.string().nullable(),
   ref: z.number().int().nonnegative().nullable().optional(),
@@ -112,6 +114,13 @@ export function createGeminiPlanner({
     if (!/^[a-z0-9][a-z0-9.-]*$/i.test(model))
       throw new GenerationError("Проверьте настройку GEMINI_MODEL.");
     const graphic = !images.length;
+    const sceneLayers = new Map<string, Layer[]>();
+
+    if (base)
+      for (const scene of editPlan(base).scenes) {
+        if (scene.id && scene.graphic?.layers?.length)
+          sceneLayers.set(scene.id, scene.graphic.layers);
+      }
     const sources: { sourceId: string | null; action: Action }[] = [];
     const compact = base && {
       scenes: editPlan(base).scenes.map((scene) => ({
@@ -188,6 +197,11 @@ export function createGeminiPlanner({
               graphic
                 ? "startFrame включительно, endFrame исключительно. Добавляй действия только когда уместно, иначе actions это пустой список."
                 : "Действия используют startFrame включительно и endFrame исключительно, относительно своей сцены. Выбирай только видимые на снимках цели. area задаётся в долях изображения: x, y, width и height от 0 до 1.",
+              ...(graphic
+                ? [
+                    "Для создания свободной композиции выбери template blank и пустые title и subtitle. Слои создаются и меняются только через edit_object. Типы text, rect, circle, line, icon, player (ретроплеер с эквалайзером и прогрессом). Для плеера text задаёт трек, color акцент, playAt момент запуска. motion: none, move, grow, rotate, pulse, type. start, end, fadeIn, fadeOut, x, y, width, height в процентах. Вызови инструменты для всех правок одним ответом. Не включай layers в итоговый JSON, сервер применит их по sceneId. Сохрани ID сцен со слоями. Если запрос выполнить невозможно, вызови unsupported_request с объяснением по-русски.",
+                  ]
+                : []),
               ...Object.entries(effectCatalog).map(
                 ([kind, effect]) => `${kind}: ${effect.example}`,
               ),
@@ -310,8 +324,21 @@ export function createGeminiPlanner({
       return parsed.data.candidates[0].content.parts;
     }
 
+    const wantsPlayer =
+      graphic &&
+      /пле[йе]?р|проигрывател|retro.?player|audio.?player|winamp/i.test(brief);
+    const alreadyHasPlayer = [...sceneLayers.values()].some((layers) =>
+      layers.some((l) => l.kind === "player"),
+    );
+    const objectRequest =
+      graphic &&
+      (sceneLayers.size > 0 ||
+        wantsPlayer ||
+        /фигур|прямоугольник|круг|сло[йя]|объект|анимаци|иконк|знач[оа]к/i.test(
+          brief,
+        ));
     let responseParts = await generate(
-      !tools || (graphic && !namedTools.length),
+      !tools || (graphic && !namedTools.length && !objectRequest),
       true,
     );
     let hasToolResponses = false;
@@ -333,7 +360,20 @@ export function createGeminiPlanner({
         for (const { name, args, id } of calls) {
           signal.throwIfAborted();
           const result = await tools.call(name, args ?? {});
-          validated ||= Boolean(result.action);
+          if (
+            name === "unsupported_request" &&
+            typeof result.unsupported === "string"
+          )
+            throw new GenerationError(result.unsupported);
+          if (name === "edit_object") {
+            const edit = objectResult.safeParse(result);
+            if (!edit.success)
+              throw new GenerationError(
+                "Не удалось применить правку объекта. Проверьте слой и его параметры.",
+              );
+            sceneLayers.set(edit.data.sceneId, edit.data.layers);
+          }
+          validated ||= Boolean(result.action) || name === "edit_object";
           responses.push({
             functionResponse: {
               name,
@@ -380,12 +420,40 @@ export function createGeminiPlanner({
         if (!tools || hasToolResponses) throw error;
         proposal = parsePlan(await generate(true, false, true));
       }
+      if (graphic) {
+        const parsed = (base ? graphicRevision : graphicPlan).parse(proposal);
+        if (
+          [...sceneLayers.keys()].some(
+            (id) => !parsed.scenes.some((scene) => scene.id === id),
+          )
+        )
+          throw new GenerationError(
+            "Не удалось сопоставить слои со сценами. Исходная версия сохранена.",
+          );
+        if (
+          wantsPlayer &&
+          !alreadyHasPlayer &&
+          ![...sceneLayers.values()].some((layers) =>
+            layers.some((layer) => layer.kind === "player"),
+          )
+        )
+          throw new GenerationError(
+            "Плеер не создан. Добавьте «Ретроплеер» в свойствах сцены или уточните запрос.",
+          );
+      }
       if (!base)
         return graphic
           ? {
-              scenes: graphicPlan
-                .parse(proposal)
-                .scenes.map((scene) => ({ ...scene, materialId: null })),
+              scenes: graphicPlan.parse(proposal).scenes.map((scene) => ({
+                ...scene,
+                materialId: null,
+                graphic: {
+                  ...scene.graphic,
+                  ...(sceneLayers.has(scene.id)
+                    ? { layers: sceneLayers.get(scene.id) }
+                    : {}),
+                },
+              })),
             }
           : proposal;
       const revision = (graphic ? graphicRevision : imageRevision).safeParse(
@@ -395,7 +463,17 @@ export function createGeminiPlanner({
       return {
         scenes: revision.data.scenes.map((scene) => ({
           ...scene,
-          ...(graphic ? { materialId: null } : {}),
+          ...(graphic && "graphic" in scene
+            ? {
+                materialId: null,
+                graphic: {
+                  ...scene.graphic,
+                  ...(sceneLayers.has(scene.id)
+                    ? { layers: sceneLayers.get(scene.id) }
+                    : {}),
+                },
+              }
+            : {}),
           actions: scene.actions.map(
             ({ cursorColor, ref, typingStyle: _ignored, ...action }) => {
               if (action.kind === "type_text" && ref === undefined)
@@ -424,7 +502,8 @@ export function createGeminiPlanner({
           ),
         })),
       };
-    } catch {
+    } catch (error) {
+      if (error instanceof GenerationError) throw error;
       throw new GenerationError("Gemini вернул неверный монтажный план.");
     }
   };

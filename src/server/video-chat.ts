@@ -23,7 +23,11 @@ const submission = z.union([
     materialIds: z.tuple([z.uuid(), z.uuid()]).refine(([a, b]) => a !== b),
   }),
   z.strictObject({ ...requestFields, format: frameFormat }),
-  z.strictObject({ ...requestFields, baseVersionId: z.uuid() }),
+  z.strictObject({
+    ...requestFields,
+    baseVersionId: z.uuid(),
+    focus: z.strictObject({ sceneId: z.uuid(), objectId: z.uuid() }).optional(),
+  }),
 ]);
 
 export function createVideoChat(
@@ -84,6 +88,20 @@ export function createVideoChat(
             : base?.materialIds;
       if (!materialIds)
         return { status: 404, body: { error: "Версия не найдена." } };
+      const focus = "focus" in input ? input.focus : undefined;
+      if (
+        focus &&
+        !base?.plan.scenes.some(
+          (s) =>
+            "graphic" in s &&
+            s.id === focus.sceneId &&
+            s.graphic?.layers?.some((l) => l.id === focus.objectId),
+        )
+      )
+        return {
+          status: 400,
+          body: { error: "Выберите объект текущей версии." },
+        };
       const images: SourceImage[] = [];
       for (const id of materialIds) {
         const image = selectImage.get(projectId, id) as SourceImage | undefined;
@@ -119,6 +137,7 @@ export function createVideoChat(
           error: null,
         } as const,
         images,
+        focus,
         base,
       };
     });
@@ -140,7 +159,9 @@ export function createVideoChat(
               Boolean(hasMaterial.get(projectId, id)),
             (tools) =>
               planner(
-                brief,
+                reserved.focus
+                  ? `Выбран объект ${reserved.focus.objectId} в сцене ${reserved.focus.sceneId}. ${brief}`
+                  : brief,
                 reserved.images,
                 controller.signal,
                 reserved.base?.plan,
@@ -148,6 +169,7 @@ export function createVideoChat(
                 attempt.format,
               ),
             !attempt.materialIds.length,
+            reserved.base?.plan,
           );
           await callCreateVideo(
             { db, projectId, attempt, authorize, base: reserved.base },

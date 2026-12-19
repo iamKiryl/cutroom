@@ -3,8 +3,10 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { effectCatalog, effectKinds } from "../video/project-effects.ts";
+import type { VideoPlan } from "../video/project-plan.ts";
 import { type Action, actionIssue } from "../video/project-plan.ts";
 import { actionSchema } from "../video/project-schema.ts";
+import { registerObjectTools } from "./object-tools.ts";
 
 const common = actionSchema.pick({ startFrame: true, endFrame: true }).extend({
   materialId: z.string(),
@@ -38,9 +40,11 @@ export async function withEffectTools<T>(
   materialAllowed: (id: string) => boolean,
   use: (tools: EffectTools) => Promise<T>,
   graphic = false,
+  base?: VideoPlan,
 ) {
   const server = new McpServer({ name: "cutroom-effects", version: "1.0.0" });
   const client = new Client({ name: "cutroom-chat", version: "1.0.0" });
+  if (graphic) registerObjectTools(server, authorize, base);
   for (const kind of effectKinds) {
     const { materialId: material, ...shape } = schemas[kind].shape;
     server.registerTool(

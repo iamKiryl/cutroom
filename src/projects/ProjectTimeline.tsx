@@ -311,6 +311,7 @@ export default function ProjectTimeline({
   onBack,
   viewing,
   showProperties,
+  onFocusLayer,
   readOnly = false,
   locked = false,
 }: {
@@ -322,6 +323,11 @@ export default function ProjectTimeline({
   onBack?: () => void;
   viewing: boolean;
   showProperties: () => void;
+  onFocusLayer: (focus?: {
+    sceneId: string;
+    objectId: string;
+    name: string;
+  }) => void;
   readOnly?: boolean;
   locked?: boolean;
 }) {
@@ -389,6 +395,14 @@ export default function ProjectTimeline({
   }, [viewing]);
   const layers = scene?.graphic?.layers ?? [];
   const chosen = layers.find((l) => l.id === layerId);
+  useEffect(() => {
+    onFocusLayer(
+      scene?.id && chosen
+        ? { sceneId: scene.id, objectId: chosen.id, name: chosen.name }
+        : undefined,
+    );
+    return () => onFocusLayer(undefined);
+  }, [scene?.id, chosen, onFocusLayer]);
   const hasPlayer = total > 0;
   useEffect(() => {
     const current = player.current;

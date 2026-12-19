@@ -112,6 +112,11 @@ export function ProjectPage({
     null,
   );
   const [selectedVersion, setSelectedVersion] = useState<string | null>(null);
+  const [focus, setFocus] = useState<{
+    sceneId: string;
+    objectId: string;
+    name: string;
+  }>();
   const [panel, setPanel] = useState("Свойства");
   const [viewing, setViewing] = useState(false);
   const [manualProjectId, setManualProjectId] = useState<string>();
@@ -334,6 +339,7 @@ export function ProjectPage({
                 <ProjectTimeline
                   key={version?.id ?? editing.id}
                   viewing={viewing}
+                  onFocusLayer={setFocus}
                   showProperties={() => setPanel("Свойства")}
                   projectId={editing.id}
                   video={version}
@@ -413,6 +419,7 @@ export function ProjectPage({
                 <div hidden={activePanel !== "Чат"}>
                   {!demo && (
                     <ProjectChat
+                      focus={focus}
                       project={editing}
                       refresh={refresh}
                       hasUnsavedEdit={hasUnsavedEdit}

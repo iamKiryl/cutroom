@@ -57,3 +57,46 @@ test("all seven effect tools validate action parameters, access and material sco
     },
   );
 });
+
+test("object MCP checks scope, authorization, valid timing and removal", async () => {
+  let allowed = true;
+  await withEffectTools(
+    () => {
+      if (!allowed) throw new Error("forbidden");
+    },
+    () => false,
+    async (tools) => {
+      const sceneId = crypto.randomUUID();
+      const call = (args: Record<string, unknown>) =>
+        tools.call("edit_object", { sceneId, ...args });
+      const result = await call({ operation: "add", kind: "circle" });
+      const objectId = (result.layers as { id: string }[])[0].id;
+      assert.ok(
+        (
+          await call({
+            operation: "update",
+            objectId,
+            changes: { start: 95, end: 10 },
+          })
+        ).error,
+      );
+      assert.ok(
+        (
+          await call({
+            operation: "remove",
+            sceneId: crypto.randomUUID(),
+            objectId,
+          })
+        ).error,
+      );
+      allowed = false;
+      assert.ok((await call({ operation: "remove", objectId })).error);
+      allowed = true;
+      assert.deepEqual(
+        (await call({ operation: "remove", objectId })).layers,
+        [],
+      );
+    },
+    true,
+  );
+});
