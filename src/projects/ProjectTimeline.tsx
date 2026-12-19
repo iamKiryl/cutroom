@@ -910,6 +910,9 @@ export default function ProjectTimeline({
                   selected={chosen?.id}
                   select={selectLayer}
                   frames={scene.durationInFrames}
+                  seekFrame={(frame) =>
+                    seek(sceneOffset(plan, selection.scene) + frame)
+                  }
                   resize={resizeScene}
                   commit={changeLayers}
                   materials={materials}

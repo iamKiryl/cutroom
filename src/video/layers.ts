@@ -24,6 +24,21 @@ export const motions = {
   float: "Парение",
   swing: "Покачивание",
 } as const;
+export const transitionStyle = z.enum([
+  "fade",
+  "zoom",
+  "pop",
+  "left",
+  "right",
+  "top",
+  "bottom",
+  "blur",
+]);
+export const transitionCurves = {
+  linear: "Равномерно",
+  smooth: "Плавно",
+  soft: "С замедлением",
+};
 export const expressions = {
   smile: "Улыбка",
   wink: "Подмигивание",
@@ -75,6 +90,9 @@ export const layerSchema = z.strictObject({
     .optional(),
   start: percent.optional(),
   end: percent.optional(),
+  entrance: transitionStyle.optional(),
+  exit: transitionStyle.optional(),
+  curve: z.enum(["linear", "smooth", "soft"]).optional(),
   fadeIn: percent.optional(),
   fadeOut: percent.optional(),
   dx: z.number().min(-100).max(100).optional(),
@@ -176,6 +194,13 @@ export function keepInFrame(layer: Layer): Layer {
   };
 }
 
+// A duration without a style is the original linear opacity transition.
+export function transitionTimes(layer: Layer) {
+  return {
+    entry: layer.fadeIn ?? (layer.entrance ? 15 : 0),
+    leave: layer.fadeOut ?? (layer.exit ? 15 : 0),
+  };
+}
 export function layerIssue(layers: Layer[]) {
   if (new Set(layers.map((l) => l.id)).size !== layers.length)
     return "Повторяется ID объекта.";
@@ -192,8 +217,8 @@ export function layerIssue(layers: Layer[]) {
       return "Выберите изображение проекта.";
     if ((l.start ?? 0) >= (l.end ?? 100))
       return "Начало объекта должно быть раньше конца.";
-    if ((l.fadeIn ?? 0) + (l.fadeOut ?? 0) > 100)
-      return "Сократите появление или затухание.";
+    const { entry, leave } = transitionTimes(l);
+    if (entry + leave > 100) return "Сократите появление или затухание.";
     if (l.motion === "type" && l.kind !== "text")
       return "Печать доступна для текста.";
   }
@@ -209,6 +234,67 @@ export function layerAssets(plan: {
         if (layer.assetId) assets.add(layer.assetId);
   return [...assets];
 }
+export function transitionCurve(layer: Layer) {
+  return layer.curve ?? (layer.entrance || layer.exit ? "smooth" : "linear");
+}
+export function transitionFrame(
+  layer: Layer,
+  frames: number,
+  part: "entry" | "middle" | "leave",
+) {
+  const { entry, leave } = transitionTimes(layer);
+  const local =
+    part === "entry"
+      ? entry / 2
+      : part === "leave"
+        ? 100 - leave / 2
+        : (entry + 100 - leave) / 2;
+  const start = layer.start ?? 0;
+  return Math.round(
+    ((frames - 1) * (start + (((layer.end ?? 100) - start) * local) / 100)) /
+      100,
+  );
+}
+function transitionAt(layer: Layer, t: number) {
+  const { entry, leave } = transitionTimes(layer);
+  const incoming = entry > 0 && t * 100 < entry;
+  const style = incoming ? layer.entrance : layer.exit;
+  const raw = incoming
+    ? (t * 100) / entry
+    : leave
+      ? Math.min(1, ((1 - t) * 100) / leave)
+      : 1;
+  const curve = transitionCurve(layer);
+  const opacity =
+    curve === "smooth"
+      ? raw * raw * (3 - 2 * raw)
+      : curve === "soft"
+        ? 1 - (1 - raw) ** 3
+        : raw;
+  const remaining = 1 - opacity;
+  const distance = remaining * 0.36;
+  // Back easing overshoots once before settling at the authored scale.
+  const scale =
+    style === "pop"
+      ? 1 + 0.65 * remaining ** 2 * (1.7 - 2.7 * remaining)
+      : style === "zoom"
+        ? 1 - 0.55 * remaining
+        : 1;
+  return {
+    opacity,
+    scale,
+    x:
+      layer.width *
+      distance *
+      (style === "left" ? -1 : style === "right" ? 1 : 0),
+    y:
+      layer.height *
+      distance *
+      (style === "top" ? -1 : style === "bottom" ? 1 : 0),
+    blur: style === "blur" ? remaining : 0,
+  };
+}
+
 export function layerPose(
   l: Layer,
   time: number,
@@ -223,24 +309,23 @@ export function layerPose(
   );
   const cycles = t * (l.repeat ?? 1);
   const phase = t === 1 ? 1 : cycles % 1;
-  const fade = Math.min(
-    1,
-    l.fadeIn ? (t * 100) / l.fadeIn : 1,
-    l.fadeOut ? ((1 - t) * 100) / l.fadeOut : 1,
-  );
+  const transition = transitionAt(l, t);
   const wave = Math.sin(phase * Math.PI * 2);
   const scale =
-    l.motion === "grow"
+    transition.scale *
+    (l.motion === "grow"
       ? 0.2 + phase * 0.8
       : l.motion === "pulse"
         ? 1 + 0.12 * wave
-        : 1;
+        : 1);
   const angle =
     l.angle +
     (l.motion === "rotate" ? 360 * phase : l.motion === "swing" ? wave * 9 : 0);
-  const x = l.x + (l.motion === "move" ? (l.dx ?? 15) * phase : 0);
+  const x =
+    l.x + transition.x + (l.motion === "move" ? (l.dx ?? 15) * phase : 0);
   const y =
     l.y +
+    transition.y +
     (l.motion === "move"
       ? (l.dy ?? 0) * phase
       : l.motion === "float"
@@ -280,7 +365,8 @@ export function layerPose(
     adjustY = -dy * correction;
   return {
     visible: !l.hidden && time >= start && time <= end,
-    opacity: (fade * l.opacity) / 100,
+    opacity: (transition.opacity * l.opacity) / 100,
+    blur: transition.blur,
     x: x + adjustX,
     y: y + adjustY,
     adjustX,

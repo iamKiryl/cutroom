@@ -11,6 +11,11 @@ import {
   layerSchema,
   motions,
   skins,
+  transitionCurve,
+  transitionCurves,
+  transitionFrame,
+  transitionStyle,
+  transitionTimes,
 } from "../video/layers";
 import { BlockCard } from "./BlockCard";
 import { DialogueFields } from "./DialogueFields";
@@ -27,6 +32,7 @@ import type { Material } from "./types";
 export function LayerInspector({
   layers,
   frames,
+  seekFrame,
   resize,
   viewerId,
   selected,
@@ -36,6 +42,7 @@ export function LayerInspector({
 }: {
   layers: Layer[];
   frames: number;
+  seekFrame: (frame: number) => void;
   resize: (frames: number) => void;
   viewerId?: string;
   selected?: string;
@@ -64,6 +71,7 @@ export function LayerInspector({
   const [adding, setAdding] = useState(false);
   const index = layers.findIndex((l) => l.id === selected);
   const layer = layers[index];
+  const times = layer ? transitionTimes(layer) : { entry: 0, leave: 0 };
   const full = layers.length >= 30;
   function add(kind: LayerKind, assetId?: string) {
     insert(createLayer(kind, assetId));
@@ -77,6 +85,47 @@ export function LayerInspector({
   function patch(changes: Partial<Layer>) {
     commit(
       layers.map((l) => (l === layer ? keepInFrame({ ...l, ...changes }) : l)),
+    );
+  }
+  function edge(incoming: boolean) {
+    const { entry, leave } = times;
+    const length = incoming ? entry : leave;
+    const available = 100 - (incoming ? leave : entry);
+    const key = incoming ? "entrance" : "exit";
+    const timing = incoming ? "fadeIn" : "fadeOut";
+    const labels = {
+      fade: "Прозрачность",
+      zoom: incoming ? "Увеличение" : "Уменьшение",
+      pop: "Пружина",
+      left: incoming ? "Слева" : "Влево",
+      right: incoming ? "Справа" : "Вправо",
+      top: incoming ? "Сверху" : "Вверх",
+      bottom: incoming ? "Снизу" : "Вниз",
+      blur: "Размытие",
+    };
+    return (
+      <label>
+        {incoming ? "Вход" : "Выход"}
+        <select
+          value={length ? (layer[key] ?? "fade") : "none"}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            if (value === "none") patch({ [key]: undefined, [timing]: 0 });
+            else
+              patch({
+                [key]: transitionStyle.parse(value),
+                [timing]: length || Math.min(15, available),
+              });
+          }}
+        >
+          <option value="none">Без эффекта</option>
+          {transitionStyle.options.map((value) => (
+            <option disabled={!available} key={value} value={value}>
+              {labels[value]}
+            </option>
+          ))}
+        </select>
+      </label>
     );
   }
   function reorder(offset: number) {
@@ -117,7 +166,7 @@ export function LayerInspector({
           step={key === "repeat" || key === "bars" ? 1 : 0.1}
           min={min}
           max={max}
-          key={layer.id + key + String(layer[key])}
+          key={layer.id + key + String(layer[key] ?? fallback)}
           defaultValue={layer[key] ?? fallback}
           onBlur={(e) => {
             const n = e.currentTarget.valueAsNumber;
@@ -463,8 +512,7 @@ export function LayerInspector({
               <div className="prop-grid">
                 {number("Начало, %", "start")}
                 {number("Конец, %", "end", 100)}
-                {number("Появление, %", "fadeIn")}
-                {number("Затухание, %", "fadeOut")}
+
                 {layer.motion === "move" && (
                   <>
                     {number("Сдвиг X, %", "dx", 15, -100)}
@@ -475,6 +523,68 @@ export function LayerInspector({
                   layer.motion !== "none" &&
                   number("Повторы", "repeat", 1, 1, 20)}
               </div>
+              <div className="prop-grid">
+                {edge(true)}
+                {edge(false)}
+                {number(
+                  "Появление, %",
+                  "fadeIn",
+                  times.entry,
+                  0,
+                  100 - times.leave,
+                )}
+                {number(
+                  "Затухание, %",
+                  "fadeOut",
+                  times.leave,
+                  0,
+                  100 - times.entry,
+                )}
+              </div>
+              {(times.entry > 0 || times.leave > 0) && (
+                <label>
+                  Плавность переходов
+                  <select
+                    value={transitionCurve(layer)}
+                    onChange={(event) =>
+                      patch({
+                        curve: layerSchema.shape.curve.parse(
+                          event.currentTarget.value,
+                        ),
+                      })
+                    }
+                  >
+                    {Object.entries(transitionCurves).map(([v, name]) => (
+                      <option key={v} value={v}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {(times.entry > 0 || times.leave > 0) && (
+                <div className="transition-jump">
+                  <small>Показать кадр</small>
+                  <div>
+                    {(["entry", "middle", "leave"] as const).map((part) => (
+                      <button
+                        type="button"
+                        key={part}
+                        disabled={part !== "middle" && !times[part]}
+                        onClick={() =>
+                          seekFrame(transitionFrame(layer, frames, part))
+                        }
+                      >
+                        {part === "entry"
+                          ? "Вход"
+                          : part === "leave"
+                            ? "Выход"
+                            : "Середина"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               {layer.group && layer.motion !== "type" && (
                 <button
                   type="button"
@@ -488,6 +598,9 @@ export function LayerInspector({
                       end,
                       fadeIn,
                       fadeOut,
+                      entrance,
+                      exit,
+                      curve,
                     } = layer;
                     commit(
                       layers.map((item) =>
@@ -502,6 +615,9 @@ export function LayerInspector({
                               end,
                               fadeIn,
                               fadeOut,
+                              entrance,
+                              exit,
+                              curve,
                             }
                           : item,
                       ),
@@ -512,7 +628,8 @@ export function LayerInspector({
                 </button>
               )}
               <small>
-                Начало и конец — доли сцены. Переходы — доли времени объекта.
+                Начало и конец — в процентах сцены. Вход и выход вместе занимают
+                до 100% времени слоя.
               </small>
             </details>
             <details>

@@ -6,6 +6,7 @@ import {
   layerIssue,
   layerPose,
   layerSchema,
+  transitionFrame,
 } from "../src/video/layers.ts";
 
 test("layer timing, independent fade and movement use local scene time", () => {
@@ -138,4 +139,56 @@ test("opening a legacy scene recovers objects without changing the saved version
   assert.equal(layerIssue(draft.scenes[0].graphic?.layers ?? []), null);
   assert.equal(layer.x, 100);
   assert.ok(layerIssue([layer]));
+});
+
+test("entry and exit compose with movement once, in local layer time", () => {
+  const l: Layer = {
+    ...createLayer("face"),
+    motion: "move",
+    dx: 20,
+    start: 20,
+    end: 80,
+    entrance: "left",
+    exit: "blur",
+    fadeIn: 20,
+    fadeOut: 20,
+    repeat: 2,
+  };
+  assert.equal(transitionFrame(l, 101, "entry"), 26);
+  assert.equal(transitionFrame(l, 101, "middle"), 50);
+  assert.equal(transitionFrame(l, 101, "leave"), 74);
+  assert.equal(layerPose(l, 20).opacity, 0);
+  assert.ok(layerPose(l, 26).x < l.x);
+  assert.equal(layerPose(l, 50).opacity, 1);
+  assert.equal(layerPose(l, 50).x, l.x);
+  assert.equal(layerPose(l, 50).blur, 0);
+  assert.ok(Math.abs(layerPose(l, 74).blur - 0.5) < 1e-6);
+  assert.equal(layerPose(l, 80).opacity, 0);
+  assert.ok(layerPose({ ...l, entrance: "pop" }, 26).scale > 1);
+  assert.ok(layerPose({ ...l, exit: "zoom" }, 74).scale < 1);
+  assert.ok(layerPose({ ...l, entrance: "bottom" }, 26).y > l.y);
+  assert.ok(layerPose({ ...l, exit: "top" }, 74).y < l.y);
+  assert.ok(layerPose({ ...l, curve: "soft" }, 26).opacity > 0.5);
+});
+test("transitions survive a block round trip and validate duration and style", async () => {
+  const { exportBlock, importBlock } = await import(
+    "../src/projects/layer-presets.ts"
+  );
+  const layer: Layer = {
+    ...createLayer("chat"),
+    entrance: "pop",
+    exit: "right",
+    curve: "smooth",
+  };
+  const copy = importBlock(exportBlock(layer));
+  assert.deepEqual(layerPose(copy, 7), layerPose(layer, 7));
+  assert.ok(layerPose(copy, 95).x > copy.x);
+  assert.ok(layerIssue([{ ...layer, fadeIn: 86 }]));
+  assert.equal(layerIssue([{ ...layer, fadeIn: 85 }]), null);
+  assert.ok(!layerSchema.safeParse({ ...layer, exit: "other" }).success);
+  assert.equal(layerPose({ ...layer, fadeIn: 0 }, 0).opacity, 1);
+  assert.equal(
+    layerPose({ ...createLayer("rect"), fadeIn: 20 }, 5).opacity,
+    0.25,
+  );
 });

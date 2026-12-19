@@ -231,6 +231,8 @@ export function LayerStack({
           l.assetId ? ratios[l.assetId] : undefined,
         );
         if (!pose.visible) return null;
+        const filter =
+          pose.blur > 0 ? `blur(${pose.blur * unit * 0.018}px)` : undefined;
         const chosen = editing?.selected === l.id;
         const interactive = !!editing && !l.locked;
         const shape =
@@ -315,7 +317,7 @@ export function LayerStack({
             }}
           >
             <AbsoluteFill
-              style={{ opacity: pose.opacity, pointerEvents: "none" }}
+              style={{ opacity: pose.opacity, filter, pointerEvents: "none" }}
             >
               <div
                 style={{
@@ -333,6 +335,7 @@ export function LayerStack({
             <AbsoluteFill
               style={{
                 opacity: pose.opacity,
+                filter,
                 color: l.color,
                 justifyContent: "center",
                 alignItems: "center",

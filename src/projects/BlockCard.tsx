@@ -28,8 +28,6 @@ export function BlockCard({
           height,
           start: 0,
           end: 100,
-          fadeIn: 0,
-          fadeOut: 0,
         },
       ],
     };

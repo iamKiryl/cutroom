@@ -91,9 +91,25 @@ test("object MCP checks scope, authorization, valid timing and removal", async (
       const edited = await call({
         operation: "update",
         objectId: chatId,
-        changes: { theme: "light", flip: true },
+        changes: {
+          theme: "light",
+          flip: true,
+          entrance: "left",
+          exit: "blur",
+          curve: "smooth",
+        },
       });
       assert.equal((edited.layers as { theme: string }[])[0].theme, "light");
+      assert.equal((edited.layers as { exit: string }[])[0].exit, "blur");
+      assert.ok(
+        (
+          await call({
+            operation: "update",
+            objectId: chatId,
+            changes: { fadeIn: 90 },
+          })
+        ).error,
+      );
       await call({ operation: "remove", objectId: chatId });
       const result = await call({
         operation: "add",
