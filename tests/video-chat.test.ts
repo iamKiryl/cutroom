@@ -15,6 +15,7 @@ import { createGeminiPlanner } from "../src/server/gemini.ts";
 import { displayMaterialName } from "../src/server/materials.ts";
 import { openStore } from "../src/server/store.ts";
 import { readVideoState } from "../src/server/video-store.ts";
+import { createLayer } from "../src/video/layers.ts";
 import {
   type EditablePlan,
   editPlan,
@@ -1297,4 +1298,144 @@ test("text brief uses existing Gemini adapter without inline images and deduplic
     format: "16:9",
     scenes: [{ ...scene, materialId: null }],
   });
+});
+
+test("graphic image layers require a local asset and protect it in version history", async (t) => {
+  const f = await fixture(t, {});
+  const scene = titleScene("Фото", 90);
+  const save = (assetId: string) =>
+    f.request(
+      "/workspace/project/video",
+      f.owner,
+      {
+        videoId: null,
+        revision: 0,
+        plan: {
+          scenes: [
+            {
+              ...scene,
+              graphic: {
+                ...scene.graphic,
+                layers: [createLayer("image", assetId)],
+              },
+            },
+          ],
+        },
+      },
+      "PATCH",
+    );
+  assert.equal((await save(f.foreignId)).status, 400);
+  assert.equal((await save(f.materialIds[0])).status, 200);
+  const workspace = await f.workspace();
+  assert.equal(
+    workspace.materials.find((m) => m.id === f.materialIds[0])?.usage,
+    "saved",
+  );
+  assert.equal(
+    (
+      await f.request(
+        `/workspace/project/materials/${f.materialIds[0]}`,
+        f.owner,
+        undefined,
+        "DELETE",
+      )
+    ).status,
+    409,
+  );
+});
+
+test("graphic object MCP edits retain layer identity, reject foreign focus and preserve prior versions", async (t) => {
+  const { materialId: _, ...scene } = titleScene("Mix", 300);
+  let objectId = "";
+  const f = await fixture(t, {
+    planner: createGeminiPlanner({
+      apiKey: "fixture",
+      model: "gemini-3.5-flash-lite",
+      request: async (_url, init) => {
+        const body = JSON.parse(String(init?.body));
+        const revising = !!objectId;
+        if (body.contents.length === 1) {
+          if (revising)
+            assert.ok(body.contents[0].parts.at(-1).text.includes(objectId));
+          const args = {
+            sceneId: scene.id,
+            ...(revising
+              ? { operation: "update", objectId, changes: { color: "#fade00" } }
+              : {
+                  operation: "add",
+                  kind: "player",
+                  changes: { text: "Sunlight" },
+                }),
+          };
+          return Response.json({
+            candidates: [
+              {
+                finishReason: "STOP",
+                content: {
+                  parts: [{ functionCall: { name: "edit_object", args } }],
+                },
+              },
+            ],
+          });
+        }
+        const result = body.contents[2].parts[0].functionResponse.response;
+        objectId = result.layers[0].id;
+        return geminiPlanResponse({ scenes: [scene] });
+      },
+    }),
+  });
+  const send = (params: object) =>
+    f.request("/workspace/project/chat", f.owner, {
+      brief: "Сделай ретроплеер",
+      submissionId: randomUUID(),
+      ...params,
+    });
+  assert.equal((await send({ format: "1:1" })).status, 202);
+  const first = await f.completed();
+  assert.equal(
+    first.attempts.at(-1)?.status,
+    "succeeded",
+    first.attempts.at(-1)?.error ?? "",
+  );
+  const baseVersionId = first.video?.id;
+  assert.equal(
+    (
+      await send({
+        baseVersionId,
+        focus: { sceneId: scene.id, objectId: randomUUID() },
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (await send({ baseVersionId, focus: { sceneId: scene.id, objectId } }))
+      .status,
+    202,
+  );
+  const state = await f.completed();
+  assert.equal(state.versions.length, 2);
+  const [next, old] = state.versions.map(
+    (v) => editPlan(v.plan).scenes[0].graphic?.layers?.[0],
+  );
+  assert.equal(old?.text, "Sunlight");
+  assert.equal(next?.id, objectId);
+  assert.deepEqual(next, { ...old, color: "#fade00" });
+});
+test("a title cannot silently satisfy a player request", async (t) => {
+  const { materialId: _, ...scene } = titleScene("Плеер", 300);
+  const f = await fixture(t, {
+    planner: createGeminiPlanner({
+      apiKey: "fixture",
+      model: "gemini-3.5-flash-lite",
+      request: async () => geminiPlanResponse({ scenes: [scene] }),
+    }),
+  });
+  await f.request("/workspace/project/chat", f.owner, {
+    brief: "Добавь плеер",
+    format: "9:16",
+    submissionId: randomUUID(),
+  });
+  const state = await f.completed();
+  assert.match(state.attempts[0].error ?? "", /Плеер не создан/);
+  assert.equal(state.versions.length, 0);
 });

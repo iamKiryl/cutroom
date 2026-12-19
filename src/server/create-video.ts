@@ -6,6 +6,7 @@ import type { VideoAttempt, VideoVersion } from "../projects/types.ts";
 import { editPlan, planDuration, planIssue } from "../video/project-plan.ts";
 import { videoPlanSchema } from "../video/project-schema.ts";
 import { GenerationError } from "./gemini.ts";
+import { validLayerAssets } from "./materials.ts";
 import { writeTransaction } from "./transaction.ts";
 import { insertVersion } from "./versions.ts";
 
@@ -49,6 +50,7 @@ export async function callCreateVideo(
       "SELECT 1 FROM materials WHERE project_id = ? AND id = ?",
     );
     if (
+      !validLayerAssets(db, projectId, plan) ||
       attempt.materialIds.some((id) => !belongsToProject.get(projectId, id)) ||
       planIssue(editPlan(plan), attempt.materialIds, !base) ||
       (base && planDuration(base.plan) !== planDuration(plan))

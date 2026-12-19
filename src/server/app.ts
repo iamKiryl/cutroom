@@ -114,7 +114,7 @@ export function createApp(
     }
     next();
   });
-  app.use("/api/workspace/:id/video", express.json({ limit: "64kb" }));
+  app.use("/api/workspace/:id/video", express.json({ limit: "512kb" }));
   app.use("/api", express.json({ limit: "8kb" }));
 
   function requireViewer(req: Request) {

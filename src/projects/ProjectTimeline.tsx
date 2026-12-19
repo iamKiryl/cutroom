@@ -3,9 +3,11 @@ import {
   type CSSProperties,
   type RefObject,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import type { Layer } from "../video/layers";
 import ProjectPlayer, { type Target } from "../video/ProjectPlayer";
 import {
   cursorPointLimit,
@@ -17,7 +19,7 @@ import {
   type Area,
   type CursorPoint,
   type EditablePlan,
-  editPlan,
+  openSavedPlan,
   type ProjectVideo,
   planDuration,
   planIssue,
@@ -29,6 +31,7 @@ import {
 import { graphicSchema } from "../video/project-schema";
 import { api, errorMessage, json } from "./api";
 import { FrameFormatField } from "./FrameFormatField";
+import { LayerInspector } from "./LayerInspector";
 import { TimelineBlock } from "./TimelineBlock";
 import { TypingInspector } from "./TypingInspector";
 import {
@@ -49,14 +52,18 @@ function newGraphicScene(
     graphic: {
       template,
       title: {
+        blank: "",
         title: "Заголовок",
         statement: "Тезис",
         cta: "Попробуйте Cutroom",
       }[template],
       subtitle: "",
-      background: { title: "#142527", statement: "#29254A", cta: "#CFF1B3" }[
-        template
-      ],
+      background: {
+        blank: "#20232d",
+        title: "#142527",
+        statement: "#29254A",
+        cta: "#CFF1B3",
+      }[template],
       placement: "center",
     },
     actions: [],
@@ -124,6 +131,7 @@ function Tracks({
   plan,
   materials,
   player,
+  playing,
   selection,
   seek,
   select,
@@ -134,6 +142,7 @@ function Tracks({
   plan: EditablePlan;
   materials: Material[];
   player: RefObject<PlayerRef | null>;
+  playing: boolean;
   selection: Selection;
   seek: (frame: number) => void;
   select: (selection: Selection) => void;
@@ -148,6 +157,19 @@ function Tracks({
     cancelled: boolean,
   ) => void;
 }) {
+  const [zoom, setZoom] = useState(1);
+  const scroll = useRef<HTMLDivElement>(null);
+  const selectedScene = selection.scene;
+  useEffect(() => {
+    const rail = scroll.current;
+    const block =
+      rail?.querySelectorAll<HTMLElement>(".scene-block")[selectedScene];
+    if (!rail || !block) return;
+    const rect = block.getBoundingClientRect();
+    const viewport = rail.getBoundingClientRect();
+    if (rect.left < viewport.left || rect.right > viewport.right)
+      rail.scrollLeft += rect.left - viewport.left - 12;
+  }, [selectedScene]);
   const [currentFrame, setFrame] = useState(0);
   useEffect(() => {
     const current = player.current;
@@ -181,12 +203,19 @@ function Tracks({
     };
   });
   const laneCount = Math.max(
-    1,
+    0,
     ...scenes.map(({ scene }) => scene.actions.length),
   );
   return (
     <div className="timeline-tracks">
       <div className="timeline-toolbar">
+        <button
+          type="button"
+          aria-label={playing ? "Пауза" : "Воспроизвести"}
+          onClick={() => player.current?.toggle()}
+        >
+          {playing ? "Ⅱ" : "▶"}
+        </button>
         <label className="timeline-scrub">
           Шкала времени
           <input
@@ -200,9 +229,23 @@ function Tracks({
         <span className="timeline-clock">
           {currentTime} / {endTime} с
         </span>
+        <button
+          type="button"
+          title="Масштаб шкалы"
+          aria-label="Масштаб шкалы"
+          onClick={() => setZoom(zoom === 4 ? 1 : zoom * 2)}
+        >
+          {zoom}×
+        </button>
       </div>
-      <div className="timeline-scroll">
-        <div className="timeline-grid">
+      <div className="timeline-scroll" ref={scroll}>
+        <div
+          className="timeline-grid"
+          style={{
+            width: `${zoom * 100}%`,
+            minWidth: Math.max(260, scenes.length * 90 + 70),
+          }}
+        >
           <strong>Сцены</strong>
           <div className="timeline-track scenes-track">
             {scenes.map(({ scene, material, start }, index) => (
@@ -214,59 +257,83 @@ function Tracks({
                   selection.scene === index && selection.effect === null
                 }
                 key={scene.id ?? start}
-                label={`Сцена ${index + 1}, ${material?.name ?? scene.graphic?.title ?? "Изображение"}, ${seconds(scene.durationInFrames)} с`}
+                label={`Сцена ${index + 1}, ${material?.name ?? (scene.graphic?.title || "Холст")}, ${seconds(scene.durationInFrames)} с`}
                 select={() => select({ scene: index, effect: null })}
                 drag={(...args) =>
                   drag({ scene: index, effect: null }, ...args)
                 }
               >
                 {material && <img src={material.url} alt="" />}
+                {scene.graphic && (
+                  <span
+                    className="swatch"
+                    style={{ background: scene.graphic.background }}
+                  />
+                )}
                 <span>
                   <b>
-                    {index + 1}. {material?.name ?? scene.graphic?.title}
+                    {index + 1}.{" "}
+                    {material?.name ??
+                      (scene.graphic?.title ||
+                        scene.graphic?.layers?.[0]?.name ||
+                        "Холст")}
                   </b>
                   <small>{seconds(scene.durationInFrames)} с</small>
                 </span>
               </TimelineBlock>
             ))}
           </div>
-          <strong>Эффекты</strong>
-          <div className="timeline-effects" style={{ height: laneCount * 28 }}>
-            {scenes.flatMap(({ scene, start }, sceneIndex) =>
-              sceneActions(scene).map(({ effect, key }, effectIndex) => {
-                const first =
-                  start +
-                  Math.min(scene.durationInFrames - 1, effect.startFrame);
-                const end =
-                  start + Math.min(scene.durationInFrames, effect.endFrame);
-                return (
-                  <TimelineBlock
-                    disabled={disabled}
-                    kind="effect"
-                    key={`${start}-${key}`}
-                    enabled={effect.enabled}
-                    style={{
-                      ...trackPosition(first, Math.max(1, end - first), total),
-                      top: effectIndex * 28,
-                    }}
-                    selected={
-                      selection.scene === sceneIndex &&
-                      selection.effect === effectIndex
-                    }
-                    label={`${effectCatalog[effect.kind].label}, сцена ${sceneIndex + 1}`}
-                    select={() =>
-                      select({ scene: sceneIndex, effect: effectIndex })
-                    }
-                    drag={(...args) =>
-                      drag({ scene: sceneIndex, effect: effectIndex }, ...args)
-                    }
-                  >
-                    {effectCatalog[effect.kind].label}
-                  </TimelineBlock>
-                );
-              }),
-            )}
-          </div>
+          {laneCount > 0 && (
+            <>
+              <strong>Эффекты</strong>
+              <div
+                className="timeline-effects"
+                style={{ height: laneCount * 28 }}
+              >
+                {scenes.flatMap(({ scene, start }, sceneIndex) =>
+                  sceneActions(scene).map(({ effect, key }, effectIndex) => {
+                    const first =
+                      start +
+                      Math.min(scene.durationInFrames - 1, effect.startFrame);
+                    const end =
+                      start + Math.min(scene.durationInFrames, effect.endFrame);
+                    return (
+                      <TimelineBlock
+                        disabled={disabled}
+                        kind="effect"
+                        key={`${start}-${key}`}
+                        enabled={effect.enabled}
+                        style={{
+                          ...trackPosition(
+                            first,
+                            Math.max(1, end - first),
+                            total,
+                          ),
+                          top: effectIndex * 28,
+                        }}
+                        selected={
+                          selection.scene === sceneIndex &&
+                          selection.effect === effectIndex
+                        }
+                        label={`${effectCatalog[effect.kind].label}, сцена ${sceneIndex + 1}`}
+                        select={() =>
+                          select({ scene: sceneIndex, effect: effectIndex })
+                        }
+                        drag={(...args) =>
+                          drag(
+                            { scene: sceneIndex, effect: effectIndex },
+                            ...args,
+                          )
+                        }
+                      >
+                        {effectCatalog[effect.kind].label}
+                      </TimelineBlock>
+                    );
+                  }),
+                )}
+              </div>
+            </>
+          )}
           <div className="timeline-cursor" aria-hidden="true">
             <span style={{ left: `${(100 * frame) / total}%` }} />
             {dropFrame !== undefined && (
@@ -284,34 +351,52 @@ function Tracks({
 
 export default function ProjectTimeline({
   projectId,
+  viewerId,
   video,
   materials,
   onDirty,
   onSaved,
   onBack,
+  viewing,
+  showProperties,
+  onFocusLayer,
   readOnly = false,
   locked = false,
 }: {
   projectId: string;
+  viewerId?: string;
   video?: ProjectVideo;
   materials: Material[];
   onDirty: (dirty: boolean) => void;
-  onSaved: () => Promise<void>;
+  onSaved: (id: string) => Promise<void>;
   onBack?: () => void;
+  viewing: boolean;
+  showProperties: () => void;
+  onFocusLayer: (focus?: {
+    sceneId: string;
+    objectId: string;
+    name: string;
+  }) => void;
   readOnly?: boolean;
   locked?: boolean;
 }) {
   const [committed, setPlan] = useState<EditablePlan>(() =>
-    video ? editPlan(video.plan) : { format: "9:16", scenes: [] },
+    video
+      ? openSavedPlan(video.plan)
+      : { format: "9:16", scenes: [newGraphicScene("blank")] },
   );
   const [preview, setPreview] = useState<EditablePlan>();
   const [dropFrame, setDropFrame] = useState<number>();
   const [saved, setSaved] = useState(committed);
   const [snap, setSnap] = useState(true);
+  const [layerId, setLayerId] = useState<string>();
+  const [playing, setPlaying] = useState(false);
+  const inspector = useRef<HTMLDivElement>(null);
   const [catalog, setCatalog] = useState(false);
   const [template, setTemplate] =
-    useState<NonNullable<Scene["graphic"]>["template"]>("title");
-  const history = useRef<{ undo: EditablePlan[]; redo: EditablePlan[] }>({
+    useState<NonNullable<Scene["graphic"]>["template"]>("blank");
+  type Snapshot = { plan: EditablePlan; selection: Selection; frame: number };
+  const history = useRef<{ undo: Snapshot[]; redo: Snapshot[] }>({
     undo: [],
     redo: [],
   });
@@ -327,18 +412,9 @@ export default function ProjectTimeline({
     effect: null,
   });
   const [targeting, setTargeting] = useState<boolean | "sample">(false);
-  useEffect(() => {
-    if (!targeting) return;
-    const cancel = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setTargeting(false);
-    };
-    window.addEventListener("keydown", cancel);
-    return () => window.removeEventListener("keydown", cancel);
-  }, [targeting]);
   const [isSaving, setBusy] = useState(false);
   const busy = locked || isSaving;
   const saving = useRef(false);
-  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const player = useRef<PlayerRef>(null);
   const total = planDuration(plan);
@@ -354,6 +430,134 @@ export default function ProjectTimeline({
     return () => onDirty(false);
   }, [dirty, isSaving, onDirty]);
 
+  useEffect(() => {
+    if (viewing) setTargeting(false);
+  }, [viewing]);
+  const layers = scene?.graphic?.layers ?? [];
+  const chosen = layers.find((l) => l.id === layerId);
+  useEffect(() => {
+    onFocusLayer(
+      scene?.id && chosen
+        ? { sceneId: scene.id, objectId: chosen.id, name: chosen.name }
+        : undefined,
+    );
+    return () => onFocusLayer(undefined);
+  }, [scene?.id, chosen, onFocusLayer]);
+  const hasPlayer = total > 0;
+  useEffect(() => {
+    const current = player.current;
+    if (!current || !hasPlayer) return;
+    const sync = () => setPlaying(current.isPlaying());
+    sync();
+    current.addEventListener("play", sync);
+    current.addEventListener("pause", sync);
+    return () => {
+      current.removeEventListener("play", sync);
+      current.removeEventListener("pause", sync);
+    };
+  }, [hasPlayer]);
+  function selectLayer(id?: string) {
+    setLayerId(id);
+    setTargeting(false);
+    setCatalog(false);
+    setSelection({ ...selection, effect: null });
+    showProperties();
+    if (id !== layerId) inspector.current?.scrollTo(0, 0);
+  }
+  function changeLayers(next: Layer[]) {
+    updateScene((item) =>
+      item.graphic
+        ? { ...item, graphic: { ...item.graphic, layers: next } }
+        : item,
+    );
+  }
+  useEffect(() => {
+    if (viewing || busy || readOnly) return;
+    function keys(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      )
+        return;
+      if (e.key === "Escape") {
+        setLayerId(undefined);
+        setTargeting(false);
+        setCatalog(false);
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        goHistory(e.shiftKey ? "redo" : "undo");
+      }
+      if (e.key === "Delete" && chosen && !chosen.locked) {
+        e.preventDefault();
+        changeLayers(layers.filter((l) => l !== chosen));
+        setLayerId(undefined);
+      }
+    }
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  });
+  const pendingFrame = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (pendingFrame.current === null) return;
+    const frame = pendingFrame.current;
+    pendingFrame.current = null;
+    const duration = planDuration(committed);
+    if (duration) {
+      player.current?.pause();
+      player.current?.seekTo(Math.min(duration - 1, frame));
+    }
+  }, [committed]);
+
+  useEffect(() => {
+    const current = player.current;
+    if (!current) return;
+    const sync = ({ detail: { frame } }: { detail: { frame: number } }) => {
+      if (gesture.current || pendingFrame.current !== null) return;
+      const index = committed.scenes.findIndex(
+        (scene, i) =>
+          frame < sceneOffset(committed, i) + scene.durationInFrames,
+      );
+      if (index >= 0 && index !== selection.scene) {
+        setSelection({ scene: index, effect: null });
+        setTargeting(false);
+      }
+    };
+    current.addEventListener("frameupdate", sync);
+    current.addEventListener("seeked", sync);
+    return () => {
+      current.removeEventListener("frameupdate", sync);
+      current.removeEventListener("seeked", sync);
+    };
+  }, [committed, selection.scene]);
+
+  function snapshot(): Snapshot {
+    return {
+      plan: committed,
+      selection,
+      frame: player.current?.getCurrentFrame() ?? 0,
+    };
+  }
+
+  function focusScene(
+    next: EditablePlan,
+    index: number,
+    localFrame = 0,
+    effect: number | null = null,
+  ) {
+    const item = next.scenes[index];
+    pendingFrame.current = item
+      ? sceneOffset(next, index) +
+        Math.max(0, Math.min(localFrame, item.durationInFrames - 1))
+      : 0;
+    setLayerId(undefined);
+    setSelection({ scene: index, effect });
+    setTargeting(false);
+  }
+
+  // Seek after the player has received the new duration.
   function seek(value: number) {
     const position = Math.max(0, Math.min(total - 1, value));
     player.current?.pause();
@@ -361,6 +565,10 @@ export default function ProjectTimeline({
   }
 
   function select(next: Selection) {
+    setCatalog(false);
+    inspector.current?.scrollTo(0, 0);
+    showProperties();
+    setLayerId(undefined);
     setTargeting(false);
     setSelection(next);
     const item = plan.scenes[next.scene];
@@ -374,10 +582,9 @@ export default function ProjectTimeline({
 
   function edit(next: EditablePlan) {
     if (busy || saving.current || next === committed) return;
-    history.current.undo.push(committed);
+    history.current.undo.push(snapshot());
     history.current.redo = [];
     setPlan(next);
-    setMessage("");
     setError("");
   }
 
@@ -385,15 +592,11 @@ export default function ProjectTimeline({
     if (busy || saving.current) return;
     const next = history.current[direction].pop();
     if (!next) return;
-    history.current[direction === "undo" ? "redo" : "undo"].push(committed);
-    setPlan(next);
-    setSelection({
-      scene: Math.max(0, Math.min(selection.scene, next.scenes.length - 1)),
-      effect: null,
-    });
+    history.current[direction === "undo" ? "redo" : "undo"].push(snapshot());
+    pendingFrame.current = next.frame;
+    setPlan(next.plan);
+    setSelection(next.selection);
     setTargeting(false);
-    if ((player.current?.getCurrentFrame() ?? 0) >= planDuration(next))
-      seek(planDuration(next) - 1);
   }
 
   function drag(
@@ -440,13 +643,19 @@ export default function ProjectTimeline({
     setDropFrame(undefined);
     if (cancelled || next.plan === active.plan) return;
     edit(next.plan);
-    setSelection(next.selection);
-    setTargeting(false);
-    seek(Math.min(active.frame, planDuration(next.plan) - 1));
+    const local =
+      active.frame - sceneOffset(active.plan, active.selection.scene);
+    const effect = next.selection.effect;
+    const item = next.plan.scenes[next.selection.scene];
+    focusScene(
+      next.plan,
+      next.selection.scene,
+      effect === null ? local : item.actions[effect].startFrame,
+      effect,
+    );
   }
 
   function updateScene(change: (scene: Scene) => Scene) {
-    setMessage("");
     setError("");
     edit({
       ...plan,
@@ -472,15 +681,15 @@ export default function ProjectTimeline({
       scenes[next],
       scenes[selection.scene],
     ];
-    edit({ ...plan, scenes });
-    setSelection({ ...selection, scene: next });
-    seek(
-      scenes
-        .slice(0, next)
-        .reduce((frames, item) => frames + item.durationInFrames, 0),
+    const updated = { ...plan, scenes };
+    edit(updated);
+    focusScene(
+      updated,
+      next,
+      (player.current?.getCurrentFrame() ?? 0) -
+        sceneOffset(plan, selection.scene),
+      selection.effect,
     );
-    setTargeting(false);
-    setMessage("");
     setError("");
   }
 
@@ -489,7 +698,6 @@ export default function ProjectTimeline({
     saving.current = true;
     setBusy(true);
     setTargeting(false);
-    setMessage("");
     setError("");
     try {
       const result = await api<ProjectVideo>(
@@ -502,8 +710,7 @@ export default function ProjectTimeline({
       );
       setBase(result);
       setSaved(plan);
-      setMessage("Монтаж сохранён.");
-      await onSaved();
+      await onSaved(result.id);
     } catch (error) {
       setError(errorMessage(error));
     } finally {
@@ -514,6 +721,7 @@ export default function ProjectTimeline({
 
   function addEffect(kind: Action["kind"], selectedScene?: number) {
     if (busy || saving.current) return;
+    setLayerId(undefined);
     const frame = player.current?.getCurrentFrame() ?? 0;
     const index =
       selectedScene ??
@@ -627,6 +835,8 @@ export default function ProjectTimeline({
       <div className="editor-preview" id="project-preview">
         {onBack && (
           <button
+            className="return-project"
+            hidden={viewing}
             type="button"
             disabled={busy}
             onClick={() => {
@@ -647,7 +857,27 @@ export default function ProjectTimeline({
             player={player}
             plan={plan}
             materials={materials}
-            target={target}
+            editing={!viewing}
+            canvas={
+              viewing || busy || playing || !scene?.graphic
+                ? undefined
+                : {
+                    sceneId: scene.id,
+                    selected: chosen?.id,
+                    select: selectLayer,
+                    commit: changeLayers,
+                    editText: () =>
+                      requestAnimationFrame(() => {
+                        const input =
+                          document.querySelector<HTMLInputElement>(
+                            "#layer-text",
+                          );
+                        input?.focus();
+                        input?.select();
+                      }),
+                  }
+            }
+            target={viewing ? undefined : target}
           />
         ) : (
           <section className="panel">
@@ -655,167 +885,48 @@ export default function ProjectTimeline({
           </section>
         )}
       </div>
-      <details
-        className="editor-disclosure scene-editor"
-        open={video ? undefined : true}
-        onToggle={(event) => {
-          if (!event.currentTarget.open) setTargeting(false);
-        }}
-      >
-        <summary>Редактор сцен</summary>
-        <a className="back-to-preview" href="#project-preview">
-          К предпросмотру
-        </a>
-        <section
-          className="panel workspace"
-          aria-label="Таймлайн"
-          onKeyDown={(event) => {
-            if (
-              event.target instanceof HTMLInputElement ||
-              event.target instanceof HTMLTextAreaElement
-            )
-              return;
-            if (
-              (event.metaKey || event.ctrlKey) &&
-              event.key.toLowerCase() === "z"
-            ) {
-              event.preventDefault();
-              goHistory(event.shiftKey ? "redo" : "undo");
-            }
-          }}
-        >
-          <div className="page-heading">
-            <h2>Таймлайн</h2>
-            <span className="muted">
-              {dirty
-                ? "Есть несохранённые правки"
-                : `${seconds(total)} с · 30 кадр/с`}
-            </span>
-          </div>
-          <fieldset className="timeline-fields" disabled={busy}>
-            <FrameFormatField
-              value={plan.format ?? "9:16"}
-              change={(format) => edit({ ...plan, format })}
-            />
-            {!materialsInPlan.length && (
-              <label>
-                Шаблон новой сцены
-                <select
-                  value={template}
-                  onChange={(event) =>
-                    setTemplate(
-                      graphicSchema.shape.template.parse(
-                        event.currentTarget.value,
-                      ),
-                    )
-                  }
-                >
-                  <option value="title">Заголовок</option>
-                  <option value="statement">Тезис</option>
-                  <option value="cta">Призыв</option>
-                </select>
-              </label>
+      <div className="scene-editor" hidden={viewing}>
+        <section className="panel workspace" aria-label="Таймлайн">
+          <div className="inspector-scroll" ref={inspector}>
+            {scene?.graphic && !action && !catalog && (
+              <fieldset disabled={busy}>
+                <LayerInspector
+                  key={`${viewerId}:${scene.id}`}
+                  viewerId={viewerId}
+                  layers={layers}
+                  selected={chosen?.id}
+                  select={selectLayer}
+                  commit={changeLayers}
+                  materials={materials}
+                />
+              </fieldset>
             )}
-            {!materialsInPlan.length && (
-              <button
-                type="button"
-                disabled={plan.scenes.length >= 10}
-                onClick={() => {
-                  edit({
-                    ...plan,
-                    scenes: [...plan.scenes, newGraphicScene(template)],
-                  });
-                  setSelection({ scene: plan.scenes.length, effect: null });
-                  setTargeting(false);
-                }}
-              >
-                Добавить сцену
-              </button>
-            )}
-          </fieldset>
-          <div className="timeline-fields">
-            <button
-              type="button"
-              disabled={busy || !scene}
-              aria-expanded={catalog}
-              onClick={() => setCatalog(!catalog)}
-            >
-              Добавить эффект
-            </button>
-            <button
-              type="button"
-              onClick={() => seek((player.current?.getCurrentFrame() ?? 0) - 1)}
-            >
-              Кадр назад
-            </button>
-            <button
-              type="button"
-              onClick={() => seek((player.current?.getCurrentFrame() ?? 0) + 1)}
-            >
-              Кадр вперёд
-            </button>
-            <button
-              type="button"
-              disabled={busy || !history.current.undo.length}
-              onClick={() => goHistory("undo")}
-            >
-              Отменить
-            </button>
-            <button
-              type="button"
-              disabled={busy || !history.current.redo.length}
-              onClick={() => goHistory("redo")}
-            >
-              Повторить
-            </button>
-            <label className="chat-material">
-              <input
-                type="checkbox"
-                checked={snap}
-                onChange={(e) => setSnap(e.currentTarget.checked)}
-              />
-              Привязка
-            </label>
-          </div>
-          {catalog && scene && (
-            <fieldset
-              className="timeline-fields"
-              aria-label="Каталог эффектов"
-              disabled={busy}
-            >
-              {(Object.keys(effectCatalog) as Action["kind"][]).map((kind) => (
-                <button
-                  type="button"
-                  key={kind}
-                  onClick={() => addEffect(kind)}
-                >
-                  {effectCatalog[kind].label}
-                </button>
-              ))}
-            </fieldset>
-          )}
-          {scene && (
-            <>
-              <Tracks
-                plan={plan}
-                materials={materials}
-                player={player}
-                selection={selection}
-                seek={(value) => {
-                  setTargeting(false);
-                  seek(value);
-                }}
-                select={select}
-                drag={drag}
-                dropFrame={dropFrame}
+            {catalog && scene && (
+              <fieldset
+                className="timeline-fields"
+                aria-label="Каталог эффектов"
                 disabled={busy}
-              />
+              >
+                {(Object.keys(effectCatalog) as Action["kind"][]).map(
+                  (kind) => (
+                    <button
+                      type="button"
+                      key={kind}
+                      onClick={() => addEffect(kind)}
+                    >
+                      {effectCatalog[kind].label}
+                    </button>
+                  ),
+                )}
+              </fieldset>
+            )}
+            {scene && (!chosen || action) && (
               <fieldset className="timeline-inspector" disabled={busy}>
                 <legend>
                   Сцена {selection.scene + 1}
                   {action ? ` · ${effectCatalog[action.kind].label}` : ""}
                 </legend>
-                {scene.graphic && (
+                {scene.graphic && !action && (
                   <>
                     <GraphicFields
                       graphic={scene.graphic}
@@ -829,16 +940,15 @@ export default function ProjectTimeline({
                         const scenes = plan.scenes.filter(
                           (_, index) => index !== selection.scene,
                         );
-                        edit({ ...plan, scenes });
-                        setSelection({
-                          scene: Math.max(
+                        const updated = { ...plan, scenes };
+                        edit(updated);
+                        focusScene(
+                          updated,
+                          Math.max(
                             0,
                             Math.min(selection.scene, scenes.length - 1),
                           ),
-                          effect: null,
-                        });
-                        setTargeting(false);
-                        seek(0);
+                        );
                       }}
                     >
                       Удалить сцену
@@ -858,14 +968,13 @@ export default function ProjectTimeline({
                         )
                       )
                         return;
+                      pendingFrame.current = Math.min(
+                        player.current?.getCurrentFrame() ?? 0,
+                        sceneOffset(plan, selection.scene) +
+                          durationInFrames -
+                          1,
+                      );
                       updateScene((item) => ({ ...item, durationInFrames }));
-                      if (
-                        (player.current?.getCurrentFrame() ?? 0) >=
-                        total - scene.durationInFrames + durationInFrames
-                      )
-                        seek(
-                          total - scene.durationInFrames + durationInFrames - 1,
-                        );
                     }}
                   />
                   <button
@@ -928,6 +1037,20 @@ export default function ProjectTimeline({
                       />
                     )}
                     <div className="timeline-fields">
+                      <button
+                        type="button"
+                        disabled={plan.scenes.length >= 10}
+                        onClick={() => {
+                          const copy = { ...scene, id: crypto.randomUUID() };
+                          const scenes = [...plan.scenes];
+                          scenes.splice(selection.scene + 1, 0, copy);
+                          const updated = { ...plan, scenes };
+                          edit(updated);
+                          focusScene(updated, selection.scene + 1);
+                        }}
+                      >
+                        Дублировать сцену
+                      </button>
                       <button
                         type="button"
                         disabled={scene.actions.length >= 20}
@@ -1100,40 +1223,179 @@ export default function ProjectTimeline({
                   </>
                 )}
               </fieldset>
-            </>
-          )}
-          {scene && issue && <p role="alert">{issue}</p>}
-          {error && <p role="alert">{error}</p>}
-          {message && <p role="status">{message}</p>}
-          <div className="timeline-fields">
-            <button
-              className="primary"
-              type="button"
-              disabled={!dirty || !!issue || busy}
-              onClick={save}
-            >
-              Сохранить монтаж
-            </button>
-            {dirty && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setPlan(saved);
-                  history.current = { undo: [], redo: [] };
-                  setSelection({ scene: 0, effect: null });
-                  setTargeting(false);
-                  seek(0);
-                  setError("");
-                  setMessage("");
-                }}
-              >
-                Сбросить правки
-              </button>
             )}
+            <fieldset className="timeline-fields" disabled={busy}>
+              <FrameFormatField
+                value={plan.format ?? "9:16"}
+                change={(format) => edit({ ...plan, format })}
+              />
+              {!materialsInPlan.length && (
+                <label>
+                  Шаблон новой сцены
+                  <select
+                    value={template}
+                    onChange={(event) =>
+                      setTemplate(
+                        graphicSchema.shape.template.parse(
+                          event.currentTarget.value,
+                        ),
+                      )
+                    }
+                  >
+                    <option value="blank">Пустая сцена</option>
+                    <option value="title">Заголовок</option>
+                    <option value="statement">Тезис</option>
+                    <option value="cta">Призыв</option>
+                  </select>
+                </label>
+              )}
+            </fieldset>
+          </div>
+          <div className="timeline-dock">
+            {scene && (
+              <Tracks
+                playing={playing}
+                plan={plan}
+                materials={materials}
+                player={player}
+                selection={selection}
+                seek={(value) => {
+                  setTargeting(false);
+                  seek(value);
+                }}
+                select={select}
+                drag={drag}
+                dropFrame={dropFrame}
+                disabled={busy}
+              />
+            )}
+            <div className="save-strip">
+              <div className="timeline-fields transport">
+                {!materialsInPlan.length && (
+                  <button
+                    aria-label="Добавить сцену"
+                    title="Добавить сцену"
+                    type="button"
+                    disabled={busy || plan.scenes.length >= 10}
+                    onClick={() => {
+                      const updated = {
+                        ...plan,
+                        scenes: [...plan.scenes, newGraphicScene(template)],
+                      };
+                      showProperties();
+                      setCatalog(false);
+                      inspector.current?.scrollTo(0, 0);
+                      edit(updated);
+                      focusScene(updated, plan.scenes.length);
+                    }}
+                  >
+                    <span aria-hidden="true">＋ Сцена</span>
+                  </button>
+                )}
+
+                <button
+                  aria-label="Добавить эффект"
+                  title="Добавить эффект"
+                  type="button"
+                  disabled={busy || !scene}
+                  aria-expanded={catalog}
+                  onClick={() => {
+                    showProperties();
+                    inspector.current?.scrollTo(0, 0);
+                    setLayerId(undefined);
+                    setCatalog(!catalog);
+                  }}
+                >
+                  <span aria-hidden="true">＋ Эффект</span>
+                </button>
+                <button
+                  className="mini-action"
+                  aria-label="Кадр назад"
+                  title="Кадр назад"
+                  type="button"
+                  onClick={() =>
+                    seek((player.current?.getCurrentFrame() ?? 0) - 1)
+                  }
+                >
+                  <span aria-hidden="true">‹</span>
+                </button>
+                <button
+                  className="mini-action"
+                  aria-label="Кадр вперёд"
+                  title="Кадр вперёд"
+                  type="button"
+                  onClick={() =>
+                    seek((player.current?.getCurrentFrame() ?? 0) + 1)
+                  }
+                >
+                  <span aria-hidden="true">›</span>
+                </button>
+                <button
+                  className="mini-action"
+                  aria-label="Отменить"
+                  title="Отменить"
+                  type="button"
+                  disabled={busy || !history.current.undo.length}
+                  onClick={() => goHistory("undo")}
+                >
+                  <span aria-hidden="true">↶</span>
+                </button>
+                <button
+                  className="mini-action"
+                  aria-label="Повторить"
+                  title="Повторить"
+                  type="button"
+                  disabled={busy || !history.current.redo.length}
+                  onClick={() => goHistory("redo")}
+                >
+                  <span aria-hidden="true">↷</span>
+                </button>
+                <label className="chat-material">
+                  <input
+                    type="checkbox"
+                    checked={snap}
+                    onChange={(e) => setSnap(e.currentTarget.checked)}
+                  />
+                  Привязка
+                </label>
+              </div>
+              <span role="status" className="muted">
+                {dirty ? "Есть изменения" : video ? "Сохранено" : "Черновик"}
+              </span>
+              {scene && issue && <p role="alert">{issue}</p>}
+              {error && <p role="alert">{error}</p>}
+              <div className="timeline-fields">
+                <button
+                  aria-label="Сохранить монтаж"
+                  title="Сохранить монтаж"
+                  className="primary"
+                  type="button"
+                  disabled={!dirty || !!issue || busy}
+                  onClick={save}
+                >
+                  <span aria-hidden="true">Сохранить</span>
+                </button>
+                {dirty && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setPlan(saved);
+                      history.current = { undo: [], redo: [] };
+                      setSelection({ scene: 0, effect: null });
+                      setTargeting(false);
+                      seek(0);
+                      setError("");
+                    }}
+                  >
+                    Сбросить правки
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </section>
-      </details>
+      </div>
     </div>
   );
 }
@@ -1147,26 +1409,31 @@ function GraphicFields({
 }) {
   return (
     <div className="timeline-fields">
-      <label>
-        Заголовок
-        <input
-          maxLength={120}
-          value={graphic.title}
-          onChange={(event) =>
-            update({ ...graphic, title: event.currentTarget.value })
-          }
-        />
-      </label>
-      <label>
-        Дополнительный текст
-        <textarea
-          maxLength={220}
-          value={graphic.subtitle}
-          onChange={(event) =>
-            update({ ...graphic, subtitle: event.currentTarget.value })
-          }
-        />
-      </label>
+      {graphic.template !== "blank" && (
+        <>
+          {" "}
+          <label>
+            Заголовок
+            <input
+              maxLength={120}
+              value={graphic.title}
+              onChange={(event) =>
+                update({ ...graphic, title: event.currentTarget.value })
+              }
+            />
+          </label>
+          <label>
+            Дополнительный текст
+            <textarea
+              maxLength={220}
+              value={graphic.subtitle}
+              onChange={(event) =>
+                update({ ...graphic, subtitle: event.currentTarget.value })
+              }
+            />
+          </label>
+        </>
+      )}
       <label>
         Фон
         <input
@@ -1177,24 +1444,26 @@ function GraphicFields({
           }
         />
       </label>
-      <label>
-        Размещение
-        <select
-          value={graphic.placement}
-          onChange={(event) =>
-            update({
-              ...graphic,
-              placement: graphicSchema.shape.placement.parse(
-                event.currentTarget.value,
-              ),
-            })
-          }
-        >
-          <option value="start">Сверху</option>
-          <option value="center">По центру</option>
-          <option value="end">Снизу</option>
-        </select>
-      </label>
+      {graphic.template !== "blank" && (
+        <label>
+          Размещение
+          <select
+            value={graphic.placement}
+            onChange={(event) =>
+              update({
+                ...graphic,
+                placement: graphicSchema.shape.placement.parse(
+                  event.currentTarget.value,
+                ),
+              })
+            }
+          >
+            <option value="start">Сверху</option>
+            <option value="center">По центру</option>
+            <option value="end">Снизу</option>
+          </select>
+        </label>
+      )}
     </div>
   );
 }

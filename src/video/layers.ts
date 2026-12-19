@@ -1,0 +1,270 @@
+import { z } from "zod";
+
+export const layerNames = {
+  text: "Текст",
+  rect: "Прямоугольник",
+  circle: "Круг",
+  line: "Линия",
+  icon: "Значок",
+  image: "Изображение",
+  player: "Ретроплеер",
+  face: "Смайлик",
+  record: "Пластинка",
+} as const;
+export type LayerKind = keyof typeof layerNames;
+export const motions = {
+  none: "Без движения",
+  move: "Движение",
+  grow: "Масштаб",
+  rotate: "Вращение",
+  pulse: "Пульсация",
+  type: "Печать",
+  float: "Парение",
+  swing: "Покачивание",
+} as const;
+export const expressions = {
+  smile: "Улыбка",
+  wink: "Подмигивание",
+  love: "Сердечки",
+  wow: "Удивление",
+};
+export const accents = {
+  none: "Без эффекта",
+  sparkles: "Искры",
+  rays: "Лучи",
+  halo: "Волны",
+};
+export const skins = { silver: "Серебро", night: "Графит", berry: "Сирень" };
+const coordinate = z.number().min(-100).max(100);
+const percent = z.number().min(0).max(100);
+export const layerSchema = z.strictObject({
+  id: z.uuid(),
+  kind: z.enum([
+    "text",
+    "rect",
+    "circle",
+    "line",
+    "icon",
+    "image",
+    "player",
+    "face",
+    "record",
+  ]),
+  name: z.string().max(80),
+  text: z.string().max(220),
+  color: z.string().regex(/^#[0-9a-f]{6}$/i),
+  x: coordinate,
+  y: coordinate,
+  width: percent.min(1),
+  height: percent.min(1),
+  angle: z.number().min(-360).max(360),
+  opacity: percent,
+  size: z.number().min(1).max(30),
+  radius: percent,
+  font: z.enum(["sans", "serif", "mono"]).optional(),
+  assetId: z.uuid().optional(),
+  fit: z.enum(["contain", "cover"]).optional(),
+  hidden: z.boolean().optional(),
+  locked: z.boolean().optional(),
+  group: z.uuid().optional(),
+  motion: z
+    .enum(["none", "move", "grow", "rotate", "pulse", "type", "float", "swing"])
+    .optional(),
+  start: percent.optional(),
+  end: percent.optional(),
+  fadeIn: percent.optional(),
+  fadeOut: percent.optional(),
+  dx: z.number().min(-100).max(100).optional(),
+  dy: z.number().min(-100).max(100).optional(),
+  repeat: z.number().int().min(1).max(20).optional(),
+  playAt: percent.optional(),
+  expression: z.enum(["smile", "wink", "love", "wow"]).optional(),
+  skin: z.enum(["silver", "night", "berry"]).optional(),
+  bars: z.number().int().min(6).max(48).optional(),
+  speed: z.number().min(0.25).max(3).optional(),
+  accent: z.enum(["none", "sparkles", "rays", "halo"]).optional(),
+  accentColor: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .optional(),
+  intensity: percent.optional(),
+});
+export type Layer = z.infer<typeof layerSchema>;
+export function createLayer(kind: LayerKind, assetId?: string): Layer {
+  const width =
+    kind === "player"
+      ? 84
+      : kind === "text"
+        ? 76
+        : ["circle", "icon", "face", "record"].includes(kind)
+          ? 28
+          : 54;
+  const height =
+    kind === "line" ? 1 : kind === "text" ? 18 : kind === "player" ? 42 : 28;
+  return {
+    id: crypto.randomUUID(),
+    kind,
+    name: layerNames[kind],
+    text:
+      kind === "icon"
+        ? "★"
+        : kind === "player"
+          ? "Night Drive"
+          : kind === "text"
+            ? "Ваш текст"
+            : "",
+    x: (100 - width) / 2,
+    y: (100 - height) / 2,
+    width,
+    height,
+    angle: 0,
+    opacity: 100,
+    color:
+      kind === "player" ? "#83f5a6" : kind === "text" ? "#ffffff" : "#b6adff",
+    radius: kind === "rect" ? 8 : 0,
+    size: kind === "icon" ? 18 : 7,
+    ...(kind === "face"
+      ? {
+          color: "#ffca44",
+          expression: "smile" as const,
+          motion: "float" as const,
+          repeat: 2,
+        }
+      : {}),
+    ...(kind === "record"
+      ? { color: "#ff7967", motion: "rotate" as const, repeat: 2 }
+      : {}),
+    ...(kind === "image" && assetId ? { assetId } : {}),
+  };
+}
+// Limit the layer box on both axes, including during translation and scaling.
+export function axisLimits(size: number) {
+  return { min: -0.9 * size, max: 100 - 0.1 * size };
+}
+export function keepInFrame(layer: Layer): Layer {
+  const x = axisLimits(layer.width),
+    y = axisLimits(layer.height);
+  return {
+    ...layer,
+    x: Math.min(x.max, Math.max(x.min, layer.x)),
+    y: Math.min(y.max, Math.max(y.min, layer.y)),
+  };
+}
+
+export function layerIssue(layers: Layer[]) {
+  if (new Set(layers.map((l) => l.id)).size !== layers.length)
+    return "Повторяется ID объекта.";
+  for (const l of layers) {
+    const clamped = keepInFrame(l);
+    if (Math.abs(l.x - clamped.x) > 1e-6 || Math.abs(l.y - clamped.y) > 1e-6)
+      return "Оставьте в кадре часть объекта или нажмите «В центр».";
+    if ((l.kind === "image") !== !!l.assetId)
+      return "Выберите изображение проекта.";
+    if ((l.start ?? 0) >= (l.end ?? 100))
+      return "Начало объекта должно быть раньше конца.";
+    if ((l.fadeIn ?? 0) + (l.fadeOut ?? 0) > 100)
+      return "Сократите появление или затухание.";
+    if (l.motion === "type" && l.kind !== "text")
+      return "Печать доступна для текста.";
+  }
+  return null;
+}
+export function layerAssets(plan: {
+  scenes: Array<{ graphic?: { layers?: Layer[] } } | { materialId: string }>;
+}) {
+  const assets = new Set<string>();
+  for (const scene of plan.scenes)
+    if ("graphic" in scene)
+      for (const layer of scene.graphic?.layers ?? [])
+        if (layer.assetId) assets.add(layer.assetId);
+  return [...assets];
+}
+export function layerPose(
+  l: Layer,
+  time: number,
+  aspect = 1,
+  imageAspect?: number,
+) {
+  const start = l.start ?? 0,
+    end = l.end ?? 100;
+  const t = Math.max(
+    0,
+    Math.min(1, (time - start) / Math.max(0.001, end - start)),
+  );
+  const cycles = t * (l.repeat ?? 1);
+  const phase = t === 1 ? 1 : cycles % 1;
+  const fade = Math.min(
+    1,
+    l.fadeIn ? (t * 100) / l.fadeIn : 1,
+    l.fadeOut ? ((1 - t) * 100) / l.fadeOut : 1,
+  );
+  const wave = Math.sin(phase * Math.PI * 2);
+  const scale =
+    l.motion === "grow"
+      ? 0.2 + phase * 0.8
+      : l.motion === "pulse"
+        ? 1 + 0.12 * wave
+        : 1;
+  const angle =
+    l.angle +
+    (l.motion === "rotate" ? 360 * phase : l.motion === "swing" ? wave * 9 : 0);
+  const x = l.x + (l.motion === "move" ? (l.dx ?? 15) * phase : 0);
+  const y =
+    l.y +
+    (l.motion === "move"
+      ? (l.dy ?? 0) * phase
+      : l.motion === "float"
+        ? wave * 3
+        : 0);
+  // A rotated or circular shape has empty corners. Keep an interior point on screen.
+  const boxW = l.width * aspect,
+    boxH = l.height;
+  const round = ["face", "record", "circle"].includes(l.kind);
+  const fit = l.kind === "image" && l.fit !== "cover" ? imageAspect : undefined;
+  const w = round
+    ? Math.min(boxW, boxH)
+    : fit
+      ? Math.min(boxW, boxH * fit)
+      : boxW;
+  const h = round ? w : fit ? Math.min(boxH, boxW / fit) : boxH;
+  const outside = (position: number, limit: number) =>
+    position - Math.max(0, Math.min(position, limit));
+  const dx = outside(x * aspect + boxW / 2, 100 * aspect);
+  const dy = outside(y + boxH / 2, 100);
+  const radians = (angle * Math.PI) / 180;
+  const cosine = Math.cos(radians),
+    sine = Math.sin(radians);
+  // Project the shortest vector to the frame into local object coordinates.
+  const distance =
+    round || (l.kind === "rect" && l.radius > 0)
+      ? Math.hypot(dx / w, dy / h)
+      : Math.max(
+          Math.abs(dx * cosine + dy * sine) / w,
+          Math.abs(dy * cosine - dx * sine) / h,
+        );
+  const reach = ["icon", "text"].includes(l.kind)
+    ? 0
+    : 0.4 * Math.min(scale, 1);
+  const correction = distance > reach ? 1 - reach / distance : 0;
+  const adjustX = (-dx * correction) / aspect,
+    adjustY = -dy * correction;
+  return {
+    visible: !l.hidden && time >= start && time <= end,
+    opacity: (fade * l.opacity) / 100,
+    x: x + adjustX,
+    y: y + adjustY,
+    adjustX,
+    adjustY,
+    contentWidth: w / aspect,
+    contentHeight: h,
+    angle,
+    scale,
+    text:
+      l.motion === "type"
+        ? Array.from(l.text)
+            .slice(0, Math.ceil(Array.from(l.text).length * phase))
+            .join("")
+        : l.text,
+    progress: t,
+  };
+}

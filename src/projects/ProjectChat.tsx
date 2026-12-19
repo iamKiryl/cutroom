@@ -9,6 +9,7 @@ import type { VideoAttempt, VideoVersion, Workspace } from "./types";
 
 export function ProjectChat({
   project,
+  focus,
   refresh,
   hasUnsavedEdit,
   version,
@@ -16,6 +17,7 @@ export function ProjectChat({
   selectVersion,
 }: {
   project: Workspace;
+  focus?: { sceneId: string; objectId: string; name: string };
   refresh: () => Promise<void>;
   hasUnsavedEdit: boolean;
   version?: VideoVersion;
@@ -68,7 +70,12 @@ export function ProjectChat({
     setSubmitting(true);
     setError("");
     const source = base
-      ? { baseVersionId: base.id }
+      ? {
+          baseVersionId: base.id,
+          ...(focus
+            ? { focus: { sceneId: focus.sceneId, objectId: focus.objectId } }
+            : {}),
+        }
       : graphic
         ? { format }
         : { materialIds: selected };
@@ -219,9 +226,16 @@ export function ProjectChat({
             </fieldset>
           )
         )}
+        {base && focus && <p className="muted">Выбран слой «{focus.name}»</p>}
         <BriefInput value={brief} change={setBrief} disabled={disabled} />
         <details className="effect-catalog">
           <summary>Что можно попросить</summary>
+          {(base ? !base.materialIds.length : graphic) && (
+            <p>
+              Можно добавить текст, фигуры, смайлики, пластинку и ретроплеер.
+              Например, «Добавь ретроплеер с голубым эквалайзером».
+            </p>
+          )}
           <ul>
             {Object.entries(effectCatalog).map(([kind, effect]) => (
               <li key={kind}>

@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { getVideoMetadata } from "@remotion/renderer";
 import sharp from "sharp";
 import { renderVideo } from "../src/server/render-video.ts";
+import { createLayer } from "../src/video/layers.ts";
 import type { FrameFormat } from "../src/video/project-plan.ts";
 
 test("graphic scenes export matching MP4 and poster in all three frame formats", {
@@ -33,6 +34,42 @@ test("graphic scenes export matching MP4 and poster in all three frame formats",
             actions: [],
             graphic: {
               template: "title",
+              layers: [
+                {
+                  ...createLayer("rect"),
+                  x: 8,
+                  y: 8,
+                  width: 10,
+                  height: 6,
+                  color: "#ee3344",
+                  motion: "move",
+                  dx: 12,
+                },
+                {
+                  ...createLayer("player"),
+                  skin: "night",
+                  bars: 18,
+                  y: 76,
+                  height: 16,
+                },
+                {
+                  ...createLayer("face"),
+                  expression: "wink",
+                  accent: "sparkles",
+                  x: 65,
+                  y: 13,
+                  width: 16,
+                  height: 16,
+                },
+                {
+                  ...createLayer("record"),
+                  x: 35,
+                  y: 13,
+                  width: 16,
+                  height: 16,
+                  accent: "rays",
+                },
+              ],
               title:
                 "Создавайте короткие ролики из текста, уточняйте детали монтажа и сразу смотрите результат в Cutroom",
               subtitle: "Текст на первом кадре",
@@ -58,6 +95,20 @@ test("graphic scenes export matching MP4 and poster in all three frame formats",
       .removeAlpha()
       .raw()
       .toBuffer({ resolveWithObject: true });
+    const sample =
+      (Math.floor(height * 0.11) * width + Math.floor(width * 0.13)) *
+      info.channels;
+    assert.ok(
+      data[sample] > 200 && data[sample + 1] < 100,
+      "rendered graphic layer",
+    );
+    const cheek =
+      (Math.floor(height * 0.21) * width + Math.floor(width * 0.73)) *
+      info.channels;
+    assert.ok(
+      data[cheek] > 210 && data[cheek + 1] > 150 && data[cheek + 2] < 150,
+      "yellow face",
+    );
     let textPixels = 0;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {

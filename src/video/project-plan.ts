@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { keepInFrame, layerIssue } from "./layers.ts";
 import type { editablePlanSchema, videoPlanSchema } from "./project-schema.ts";
 
 export const projectVideo = {
@@ -61,6 +62,21 @@ export function editPlan(plan: VideoPlan): EditablePlan {
   };
 }
 
+// Old saved plans allowed the top-left corner at 100%. Repair the working
+// copy only. Incoming edits still pass through strict planIssue validation.
+export function openSavedPlan(plan: VideoPlan): EditablePlan {
+  const draft = editPlan(plan);
+  draft.scenes = draft.scenes.map((scene) => {
+    const graphic = scene.graphic;
+    if (!graphic?.layers) return scene;
+    return {
+      ...scene,
+      graphic: { ...graphic, layers: graphic.layers.map(keepInFrame) },
+    };
+  });
+  return draft;
+}
+
 export function planDuration(plan: VideoPlan) {
   return plan.scenes.reduce(
     (total, scene) => total + scene.durationInFrames,
@@ -84,8 +100,14 @@ export function planIssue(
     if (scene.materialId === null) {
       if (materialIds.length)
         return "Графические сцены доступны в ролике без материалов.";
-      if (!scene.id || !scene.graphic?.title.trim())
+      if (
+        !scene.id ||
+        !scene.graphic ||
+        (scene.graphic.template !== "blank" && !scene.graphic.title.trim())
+      )
         return "Укажите заголовок графической сцены.";
+      const issue = layerIssue(scene.graphic.layers ?? []);
+      if (issue) return issue;
     } else if (scene.graphic) return "У сцены может быть только один источник.";
   }
   if (

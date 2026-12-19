@@ -10,6 +10,7 @@ import {
   useVideoConfig,
 } from "remotion";
 import type { Material } from "../projects/types";
+import { type CanvasEditing, LayerStack } from "./LayerStack";
 import {
   type Action,
   type Area,
@@ -46,16 +47,21 @@ type Props = {
   plan: EditablePlan;
   urls: Record<string, string>;
   target?: Target;
+  canvas?: CanvasEditing;
 };
 
 function ImageScene({
   scene,
   url,
+  urls,
+  canvas,
   target,
 }: {
   scene: Scene;
   url?: string;
+  urls: Record<string, string>;
   target?: Target;
+  canvas?: CanvasEditing;
 }) {
   const frame = useCurrentFrame();
   const { width, height } = useVideoConfig();
@@ -112,7 +118,15 @@ function ImageScene({
         }}
       >
         {graphic ? (
-          <GraphicContent graphic={graphic} />
+          <>
+            <GraphicContent graphic={graphic} />
+            <LayerStack
+              layers={graphic.layers ?? []}
+              duration={scene.durationInFrames}
+              urls={urls}
+              editing={target ? undefined : canvas}
+            />
+          </>
         ) : (
           url && (
             <Img
@@ -228,7 +242,7 @@ function GraphicContent({
           opacity: 0.88 + enter * 0.12,
         }}
       >
-        {graphic.template !== "title" && (
+        {graphic.template !== "title" && graphic.template !== "blank" && (
           <div
             style={{
               width: unit * 0.11,
@@ -297,17 +311,20 @@ function contrast(first: string, second: string) {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
-export function ProjectComposition({ plan, urls, target }: Props) {
+export function ProjectComposition({ plan, urls, target, canvas }: Props) {
   const { delayRender, continueRender, cancelRender } = useDelayRender();
   const families = [
     ...new Set(
-      plan.scenes.flatMap((scene) =>
-        scene.actions.flatMap((action) =>
+      plan.scenes.flatMap((scene) => [
+        ...(scene.graphic?.layers ?? [])
+          .filter((layer) => layer.kind === "text" || layer.kind === "icon")
+          .map((layer) => typingFonts[layer.font ?? "sans"]),
+        ...scene.actions.flatMap((action) =>
           action.enabled && action.typingStyle
             ? [typingFonts[action.typingStyle.font ?? "sans"]]
             : [],
         ),
-      ),
+      ]),
     ),
   ]
     .sort()
@@ -349,6 +366,8 @@ export function ProjectComposition({ plan, urls, target }: Props) {
             durationInFrames={scene.durationInFrames}
           >
             <ImageScene
+              urls={urls}
+              canvas={canvas?.sceneId === scene.id ? canvas : undefined}
               scene={scene}
               url={
                 scene.materialId === null ? undefined : urls[scene.materialId]
@@ -364,15 +383,20 @@ export function ProjectComposition({ plan, urls, target }: Props) {
 
 export default function ProjectPlayer({
   player,
+  editing = false,
+  canvas,
   plan,
   materials,
   target,
 }: {
+  editing?: boolean;
   player: Ref<PlayerRef>;
   plan: EditablePlan;
   materials: Material[];
   target?: Target;
+  canvas?: CanvasEditing;
 }) {
+  const { width, height } = frameDimensions[plan.format ?? "9:16"];
   const urls = useMemo(
     () => Object.fromEntries(materials.map(({ id, url }) => [id, url])),
     [materials],
@@ -382,15 +406,17 @@ export default function ProjectPlayer({
       <Player
         ref={player}
         component={ProjectComposition}
-        inputProps={{ plan, urls, target }}
+        inputProps={{ plan, urls, target, canvas }}
         compositionWidth={frameDimensions[plan.format ?? "9:16"].width}
         compositionHeight={frameDimensions[plan.format ?? "9:16"].height}
         durationInFrames={Math.max(1, planDuration(plan))}
         fps={projectVideo.fps}
-        controls={!target}
-        clickToPlay={!target}
+        controls={!target && !editing}
+        clickToPlay={!target && !editing}
         spaceKeyToPlayOrPause={!target}
-        style={{ width: "min(100%, var(--preview-width, 320px))" }}
+        style={{
+          width: `min(100%, calc(var(--preview-height, 68dvh) * ${width / height}))`,
+        }}
       />
     </div>
   );
