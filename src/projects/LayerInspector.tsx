@@ -25,6 +25,7 @@ import {
   transitionTimes,
 } from "../video/layers";
 import { BlockCard } from "./BlockCard";
+import { ComponentBuilder } from "./ComponentBuilder";
 import { DialogueFields } from "./DialogueFields";
 import { EmojiFields } from "./EmojiFields";
 import { KeyframeFields } from "./KeyframeFields";
@@ -240,6 +241,21 @@ export function LayerInspector({
           </button>
         )}
       </div>
+      {viewerId && (adding || !layers.length || full) && (
+        <ComponentBuilder
+          key={viewerId}
+          viewerId={viewerId}
+          layers={layers}
+          selected={source}
+          notify={setNotice}
+          insert={(parts) => {
+            setNotice("");
+            commit([...layers, ...parts]);
+            select(parts[parts.length - 1].id);
+            setAdding(false);
+          }}
+        />
+      )}
       {(adding || !layers.length) && !full && (
         <div className="insert-grid">
           <strong className="library-title">Библиотека блоков</strong>
