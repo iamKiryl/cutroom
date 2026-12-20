@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { animatedFields } from "../video/keyframes.ts";
 import {
   createLayer,
   type Layer,
@@ -34,7 +35,7 @@ export function registerObjectTools(
     "edit_object",
     {
       description:
-        "Изменить слой в графической сцене. add требует kind, update и remove требуют objectId. changes задаёт только изменяемые поля. Переписка — kind chat, changes.dialogue в формате Имя: сообщение, по одной реплике на строку, до двух участников. Координаты и время в процентах. Для новой сцены используй один UUID здесь и в итоговом плане.",
+        "Изменить слой в графической сцене. add требует kind, update и remove требуют objectId. changes задаёт только изменяемые поля. Без keys правки свойств применяются ко всем ключевым кадрам. Переписка — kind chat, changes.dialogue в формате Имя: сообщение, по одной реплике на строку, до двух участников. Координаты и время в процентах. Для новой сцены используй один UUID здесь и в итоговом плане.",
       inputSchema: z.strictObject({
         sceneId: z.uuid(),
         operation: z.enum(["add", "update", "remove"]),
@@ -73,10 +74,21 @@ export function registerObjectTools(
           return failure("Выберите доступный слой этой сцены.");
         if (operation === "update" && !Object.keys(changes ?? {}).length)
           return failure("Укажите изменения.");
+        const updated = { ...target, ...changes };
+        if (changes?.expression && !changes.emoji) updated.emoji = undefined;
+        if (target.keys && changes && !changes.keys) {
+          const fields = Object.fromEntries(
+            animatedFields
+              .filter((k) => k in changes)
+              .map((k) => [k, updated[k]]),
+          );
+          if (changes.expression) fields.emoji = updated.emoji;
+          updated.keys = target.keys.map((key) => ({ ...key, ...fields }));
+        }
         next =
           operation === "remove"
             ? layers.filter((l) => l !== target)
-            : layers.map((l) => (l === target ? { ...l, ...changes } : l));
+            : layers.map((l) => (l === target ? updated : l));
       }
       const issue = layerIssue(next);
       if (issue) return failure(issue);

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parseDialogue, sampleDialogue } from "./dialogue.ts";
+import { keyLimit, keySchema, pointFields, typeText } from "./keyframes.ts";
 
 export const layerNames = {
   text: "Текст",
@@ -24,11 +25,30 @@ export const motions = {
   float: "Парение",
   swing: "Покачивание",
 } as const;
+export const transitionStyle = z.enum([
+  "fade",
+  "zoom",
+  "pop",
+  "left",
+  "right",
+  "top",
+  "bottom",
+  "blur",
+]);
+export const transitionCurves = {
+  linear: "Равномерно",
+  smooth: "Плавно",
+  soft: "С замедлением",
+};
 export const expressions = {
   smile: "Улыбка",
   wink: "Подмигивание",
   love: "Сердечки",
   wow: "Удивление",
+  cool: "В очках",
+  laugh: "Смех",
+  sad: "Грусть",
+  sleep: "Сонный",
 };
 export const accents = {
   none: "Без эффекта",
@@ -37,7 +57,7 @@ export const accents = {
   halo: "Волны",
 };
 export const skins = { silver: "Серебро", night: "Графит", berry: "Сирень" };
-const coordinate = z.number().min(-100).max(100);
+
 const percent = z.number().min(0).max(100);
 export const layerSchema = z.strictObject({
   id: z.uuid(),
@@ -55,14 +75,10 @@ export const layerSchema = z.strictObject({
   ]),
   name: z.string().max(80),
   text: z.string().max(220),
-  color: z.string().regex(/^#[0-9a-f]{6}$/i),
-  x: coordinate,
-  y: coordinate,
-  width: percent.min(1),
-  height: percent.min(1),
-  angle: z.number().min(-360).max(360),
-  opacity: percent,
-  size: z.number().min(1).max(30),
+  ...pointFields,
+  keys: z.array(keySchema).min(1).max(keyLimit).optional(),
+  keyCurve: z.enum(["linear", "smooth"]).optional(),
+  rhythm: z.enum(["none", "bounce", "shake", "glow"]).optional(),
   radius: percent,
   font: z.enum(["sans", "serif", "mono"]).optional(),
   assetId: z.uuid().optional(),
@@ -75,6 +91,9 @@ export const layerSchema = z.strictObject({
     .optional(),
   start: percent.optional(),
   end: percent.optional(),
+  entrance: transitionStyle.optional(),
+  exit: transitionStyle.optional(),
+  curve: z.enum(["linear", "smooth", "soft"]).optional(),
   fadeIn: percent.optional(),
   fadeOut: percent.optional(),
   dx: z.number().min(-100).max(100).optional(),
@@ -90,7 +109,7 @@ export const layerSchema = z.strictObject({
     .string()
     .regex(/^#[0-9a-f]{6}$/i)
     .optional(),
-  expression: z.enum(["smile", "wink", "love", "wow"]).optional(),
+
   skin: z.enum(["silver", "night", "berry"]).optional(),
   bars: z.number().int().min(6).max(48).optional(),
   speed: z.number().min(0.25).max(3).optional(),
@@ -176,6 +195,13 @@ export function keepInFrame(layer: Layer): Layer {
   };
 }
 
+// A duration without a style is the original linear opacity transition.
+export function transitionTimes(layer: Layer) {
+  return {
+    entry: layer.fadeIn ?? (layer.entrance ? 15 : 0),
+    leave: layer.fadeOut ?? (layer.exit ? 15 : 0),
+  };
+}
 export function layerIssue(layers: Layer[]) {
   if (new Set(layers.map((l) => l.id)).size !== layers.length)
     return "Повторяется ID объекта.";
@@ -185,6 +211,23 @@ export function layerIssue(layers: Layer[]) {
       if (error) return error;
     } else if (l.dialogue !== undefined)
       return "Текст переписки доступен только в блоке «Переписка».";
+    if (l.kind !== "face" && (l.emoji || l.keys?.some((k) => k.emoji)))
+      return "Эмодзи доступны в слое «Смайлик».";
+    let last = -1;
+    for (const k of l.keys ?? []) {
+      if (k.at <= last)
+        return "Расположите ключевые кадры по времени без повторов.";
+      last = k.at;
+      const x = axisLimits(k.width),
+        y = axisLimits(k.height);
+      if (
+        k.x < x.min - 1e-6 ||
+        k.x > x.max + 1e-6 ||
+        k.y < y.min - 1e-6 ||
+        k.y > y.max + 1e-6
+      )
+        return "В ключевом кадре объект выходит за границы.";
+    }
     const clamped = keepInFrame(l);
     if (Math.abs(l.x - clamped.x) > 1e-6 || Math.abs(l.y - clamped.y) > 1e-6)
       return "Оставьте в кадре часть объекта или нажмите «В центр».";
@@ -192,8 +235,8 @@ export function layerIssue(layers: Layer[]) {
       return "Выберите изображение проекта.";
     if ((l.start ?? 0) >= (l.end ?? 100))
       return "Начало объекта должно быть раньше конца.";
-    if ((l.fadeIn ?? 0) + (l.fadeOut ?? 0) > 100)
-      return "Сократите появление или затухание.";
+    const { entry, leave } = transitionTimes(l);
+    if (entry + leave > 100) return "Сократите появление или затухание.";
     if (l.motion === "type" && l.kind !== "text")
       return "Печать доступна для текста.";
   }
@@ -209,6 +252,67 @@ export function layerAssets(plan: {
         if (layer.assetId) assets.add(layer.assetId);
   return [...assets];
 }
+export function transitionCurve(layer: Layer) {
+  return layer.curve ?? (layer.entrance || layer.exit ? "smooth" : "linear");
+}
+export function transitionFrame(
+  layer: Layer,
+  frames: number,
+  part: "entry" | "middle" | "leave",
+) {
+  const { entry, leave } = transitionTimes(layer);
+  const local =
+    part === "entry"
+      ? entry / 2
+      : part === "leave"
+        ? 100 - leave / 2
+        : (entry + 100 - leave) / 2;
+  const start = layer.start ?? 0;
+  return Math.round(
+    ((frames - 1) * (start + (((layer.end ?? 100) - start) * local) / 100)) /
+      100,
+  );
+}
+function transitionAt(layer: Layer, t: number) {
+  const { entry, leave } = transitionTimes(layer);
+  const incoming = entry > 0 && t * 100 < entry;
+  const style = incoming ? layer.entrance : layer.exit;
+  const raw = incoming
+    ? (t * 100) / entry
+    : leave
+      ? Math.min(1, ((1 - t) * 100) / leave)
+      : 1;
+  const curve = transitionCurve(layer);
+  const opacity =
+    curve === "smooth"
+      ? raw * raw * (3 - 2 * raw)
+      : curve === "soft"
+        ? 1 - (1 - raw) ** 3
+        : raw;
+  const remaining = 1 - opacity;
+  const distance = remaining * 0.36;
+  // Back easing overshoots once before settling at the authored scale.
+  const scale =
+    style === "pop"
+      ? 1 + 0.65 * remaining ** 2 * (1.7 - 2.7 * remaining)
+      : style === "zoom"
+        ? 1 - 0.55 * remaining
+        : 1;
+  return {
+    opacity,
+    scale,
+    x:
+      layer.width *
+      distance *
+      (style === "left" ? -1 : style === "right" ? 1 : 0),
+    y:
+      layer.height *
+      distance *
+      (style === "top" ? -1 : style === "bottom" ? 1 : 0),
+    blur: style === "blur" ? remaining : 0,
+  };
+}
+
 export function layerPose(
   l: Layer,
   time: number,
@@ -223,24 +327,29 @@ export function layerPose(
   );
   const cycles = t * (l.repeat ?? 1);
   const phase = t === 1 ? 1 : cycles % 1;
-  const fade = Math.min(
-    1,
-    l.fadeIn ? (t * 100) / l.fadeIn : 1,
-    l.fadeOut ? ((1 - t) * 100) / l.fadeOut : 1,
-  );
+  const transition = transitionAt(l, t);
   const wave = Math.sin(phase * Math.PI * 2);
+  const beat = Math.sin(Math.PI * phase) ** 2;
+  const bounce = l.rhythm === "bounce" ? beat : 0;
+  const shake = l.rhythm === "shake" ? Math.sin(phase * Math.PI * 8) * beat : 0;
   const scale =
-    l.motion === "grow"
+    transition.scale *
+    (1 + 0.07 * bounce) *
+    (l.motion === "grow"
       ? 0.2 + phase * 0.8
       : l.motion === "pulse"
         ? 1 + 0.12 * wave
-        : 1;
+        : 1);
   const angle =
     l.angle +
+    shake * 5 +
     (l.motion === "rotate" ? 360 * phase : l.motion === "swing" ? wave * 9 : 0);
-  const x = l.x + (l.motion === "move" ? (l.dx ?? 15) * phase : 0);
+  const x =
+    l.x + transition.x + (l.motion === "move" ? (l.dx ?? 15) * phase : 0);
   const y =
-    l.y +
+    l.y -
+    bounce * Math.min(9, l.height * 0.25) +
+    transition.y +
     (l.motion === "move"
       ? (l.dy ?? 0) * phase
       : l.motion === "float"
@@ -280,7 +389,9 @@ export function layerPose(
     adjustY = -dy * correction;
   return {
     visible: !l.hidden && time >= start && time <= end,
-    opacity: (fade * l.opacity) / 100,
+    opacity: (transition.opacity * l.opacity) / 100,
+    glow: l.rhythm === "glow" ? beat : 0,
+    blur: transition.blur,
     x: x + adjustX,
     y: y + adjustY,
     adjustX,
@@ -289,12 +400,7 @@ export function layerPose(
     contentHeight: h,
     angle,
     scale,
-    text:
-      l.motion === "type"
-        ? Array.from(l.text)
-            .slice(0, Math.ceil(Array.from(l.text).length * phase))
-            .join("")
-        : l.text,
+    text: l.motion === "type" ? typeText(l.text, phase) : l.text,
     progress: t,
   };
 }

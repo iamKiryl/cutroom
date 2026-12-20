@@ -1,9 +1,16 @@
-import { useRef, useState } from "react";
+import type { PlayerRef } from "@remotion/player";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import {
+  animatedFields,
+  keyAtFrame,
+  offsetKeys,
+  putKey,
+  sample,
+} from "../video/keyframes";
 import {
   accents,
   axisLimits,
   createLayer,
-  expressions,
   keepInFrame,
   type Layer,
   type LayerKind,
@@ -11,9 +18,16 @@ import {
   layerSchema,
   motions,
   skins,
+  transitionCurve,
+  transitionCurves,
+  transitionFrame,
+  transitionStyle,
+  transitionTimes,
 } from "../video/layers";
 import { BlockCard } from "./BlockCard";
 import { DialogueFields } from "./DialogueFields";
+import { EmojiFields } from "./EmojiFields";
+import { KeyframeFields } from "./KeyframeFields";
 import {
   blockFileLimit,
   canSavePreset,
@@ -26,7 +40,10 @@ import type { Material } from "./types";
 
 export function LayerInspector({
   layers,
+  player,
+  offset,
   frames,
+  seekFrame,
   resize,
   viewerId,
   selected,
@@ -35,7 +52,10 @@ export function LayerInspector({
   materials,
 }: {
   layers: Layer[];
+  player: RefObject<PlayerRef | null>;
+  offset: number;
   frames: number;
+  seekFrame: (frame: number) => void;
   resize: (frames: number) => void;
   viewerId?: string;
   selected?: string;
@@ -63,7 +83,30 @@ export function LayerInspector({
   }
   const [adding, setAdding] = useState(false);
   const index = layers.findIndex((l) => l.id === selected);
-  const layer = layers[index];
+  const source = layers[index];
+  const [frame, setFrame] = useState(0);
+  useLayoutEffect(() => {
+    const current = player.current;
+    if (!current) return;
+    const sync = () =>
+      setFrame(
+        Math.max(0, Math.min(frames - 1, current.getCurrentFrame() - offset)),
+      );
+    sync();
+    current.addEventListener("frameupdate", sync);
+    current.addEventListener("seeked", sync);
+    current.addEventListener("pause", sync);
+    current.addEventListener("ended", sync);
+    return () => {
+      current.removeEventListener("frameupdate", sync);
+      current.removeEventListener("seeked", sync);
+      current.removeEventListener("pause", sync);
+      current.removeEventListener("ended", sync);
+    };
+  }, [player, offset, frames]);
+  const at = source ? keyAtFrame(source, frame, frames) : 0;
+  const layer = source ? sample(source, at) : source;
+  const times = layer ? transitionTimes(layer) : { entry: 0, leave: 0 };
   const full = layers.length >= 30;
   function add(kind: LayerKind, assetId?: string) {
     insert(createLayer(kind, assetId));
@@ -74,15 +117,60 @@ export function LayerInspector({
     select(next.id);
     setAdding(false);
   }
+  function saveLayer(updated: Layer) {
+    player.current?.pause();
+    commit(layers.map((l) => (l === source ? updated : l)));
+  }
   function patch(changes: Partial<Layer>) {
-    commit(
-      layers.map((l) => (l === layer ? keepInFrame({ ...l, ...changes }) : l)),
+    if (source.keys && animatedFields.some((k) => k in changes)) {
+      saveLayer(putKey(source, at, keepInFrame({ ...layer, ...changes })));
+    } else saveLayer(keepInFrame({ ...source, ...changes }));
+  }
+  function edge(incoming: boolean) {
+    const { entry, leave } = times;
+    const length = incoming ? entry : leave;
+    const available = 100 - (incoming ? leave : entry);
+    const key = incoming ? "entrance" : "exit";
+    const timing = incoming ? "fadeIn" : "fadeOut";
+    const labels = {
+      fade: "Прозрачность",
+      zoom: incoming ? "Увеличение" : "Уменьшение",
+      pop: "Пружина",
+      left: incoming ? "Слева" : "Влево",
+      right: incoming ? "Справа" : "Вправо",
+      top: incoming ? "Сверху" : "Вверх",
+      bottom: incoming ? "Снизу" : "Вниз",
+      blur: "Размытие",
+    };
+    return (
+      <label>
+        {incoming ? "Вход" : "Выход"}
+        <select
+          value={length ? (layer[key] ?? "fade") : "none"}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            if (value === "none") patch({ [key]: undefined, [timing]: 0 });
+            else
+              patch({
+                [key]: transitionStyle.parse(value),
+                [timing]: length || Math.min(15, available),
+              });
+          }}
+        >
+          <option value="none">Без эффекта</option>
+          {transitionStyle.options.map((value) => (
+            <option disabled={!available} key={value} value={value}>
+              {labels[value]}
+            </option>
+          ))}
+        </select>
+      </label>
     );
   }
   function reorder(offset: number) {
     const next = [...layers];
     next.splice(index, 1);
-    next.splice(index + offset, 0, layer);
+    next.splice(index + offset, 0, source);
     commit(next);
   }
   function number(
@@ -117,7 +205,7 @@ export function LayerInspector({
           step={key === "repeat" || key === "bars" ? 1 : 0.1}
           min={min}
           max={max}
-          key={layer.id + key + String(layer[key])}
+          key={layer.id + key + String(layer[key] ?? fallback)}
           defaultValue={layer[key] ?? fallback}
           onBlur={(e) => {
             const n = e.currentTarget.valueAsNumber;
@@ -282,7 +370,8 @@ export function LayerInspector({
                 onClick={() => select(l.id === selected ? undefined : l.id)}
               >
                 <span style={{ background: l.color }} />
-                {l.name || layerNames[l.kind]}
+                {l.emoji} {l.name || layerNames[l.kind]}
+                {l.keys ? " ◆" : ""}
                 {l.hidden ? " · скрыт" : ""}
                 {l.locked ? " · заблокирован" : ""}
                 {l.group ? " · группа" : ""}
@@ -340,26 +429,20 @@ export function LayerInspector({
               />
             )}
             {layer.kind === "face" && (
-              <label>
-                Выражение
-                <select
-                  value={layer.expression ?? "smile"}
-                  onChange={(e) =>
-                    patch({
-                      expression: layerSchema.shape.expression.parse(
-                        e.currentTarget.value,
-                      ),
-                    })
-                  }
-                >
-                  {Object.entries(expressions).map(([key, title]) => (
-                    <option key={key} value={key}>
-                      {title}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <EmojiFields
+                key={`emoji-${layer.id}`}
+                layer={layer}
+                patch={patch}
+              />
             )}
+            <KeyframeFields
+              layer={source}
+              frame={frame}
+              frames={frames}
+              at={at}
+              seek={seekFrame}
+              save={saveLayer}
+            />
             {layer.kind === "player" && (
               <div className="prop-grid">
                 <label>
@@ -384,7 +467,8 @@ export function LayerInspector({
                 {number("Полосы", "bars", 24, 6, 48)}
               </div>
             )}
-            {layer.kind === "chat" ? null : layer.kind === "image" ? (
+            {layer.kind === "chat" || layer.emoji ? null : layer.kind ===
+              "image" ? (
               <label>
                 Вписывание
                 <select
@@ -460,27 +544,107 @@ export function LayerInspector({
                     ))}
                 </select>
               </label>
+              <label>
+                Дополнительное движение
+                <select
+                  value={layer.rhythm ?? "none"}
+                  onChange={(e) =>
+                    patch({
+                      rhythm: layerSchema.shape.rhythm.parse(
+                        e.currentTarget.value,
+                      ),
+                    })
+                  }
+                >
+                  <option value="none">Нет</option>
+                  <option value="bounce">Прыжки</option>
+                  <option value="shake">Дрожание</option>
+                  <option value="glow">Свечение</option>
+                </select>
+              </label>
               <div className="prop-grid">
                 {number("Начало, %", "start")}
                 {number("Конец, %", "end", 100)}
-                {number("Появление, %", "fadeIn")}
-                {number("Затухание, %", "fadeOut")}
+
                 {layer.motion === "move" && (
                   <>
                     {number("Сдвиг X, %", "dx", 15, -100)}
                     {number("Сдвиг Y, %", "dy", 0, -100)}
                   </>
                 )}
-                {layer.motion &&
-                  layer.motion !== "none" &&
+                {((layer.motion && layer.motion !== "none") ||
+                  (layer.rhythm && layer.rhythm !== "none")) &&
                   number("Повторы", "repeat", 1, 1, 20)}
               </div>
+              <div className="prop-grid">
+                {edge(true)}
+                {edge(false)}
+                {number(
+                  "Появление, %",
+                  "fadeIn",
+                  times.entry,
+                  0,
+                  100 - times.leave,
+                )}
+                {number(
+                  "Затухание, %",
+                  "fadeOut",
+                  times.leave,
+                  0,
+                  100 - times.entry,
+                )}
+              </div>
+              {(times.entry > 0 || times.leave > 0) && (
+                <label>
+                  Плавность переходов
+                  <select
+                    value={transitionCurve(layer)}
+                    onChange={(event) =>
+                      patch({
+                        curve: layerSchema.shape.curve.parse(
+                          event.currentTarget.value,
+                        ),
+                      })
+                    }
+                  >
+                    {Object.entries(transitionCurves).map(([v, name]) => (
+                      <option key={v} value={v}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {(times.entry > 0 || times.leave > 0) && (
+                <div className="transition-jump">
+                  <small>Показать кадр</small>
+                  <div>
+                    {(["entry", "middle", "leave"] as const).map((part) => (
+                      <button
+                        type="button"
+                        key={part}
+                        disabled={part !== "middle" && !times[part]}
+                        onClick={() =>
+                          seekFrame(transitionFrame(layer, frames, part))
+                        }
+                      >
+                        {part === "entry"
+                          ? "Вход"
+                          : part === "leave"
+                            ? "Выход"
+                            : "Середина"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               {layer.group && layer.motion !== "type" && (
                 <button
                   type="button"
                   onClick={() => {
                     const {
                       motion,
+                      rhythm,
                       dx,
                       dy,
                       repeat,
@@ -488,6 +652,9 @@ export function LayerInspector({
                       end,
                       fadeIn,
                       fadeOut,
+                      entrance,
+                      exit,
+                      curve,
                     } = layer;
                     commit(
                       layers.map((item) =>
@@ -495,6 +662,7 @@ export function LayerInspector({
                           ? {
                               ...item,
                               motion,
+                              rhythm,
                               dx,
                               dy,
                               repeat,
@@ -502,6 +670,9 @@ export function LayerInspector({
                               end,
                               fadeIn,
                               fadeOut,
+                              entrance,
+                              exit,
+                              curve,
                             }
                           : item,
                       ),
@@ -512,7 +683,8 @@ export function LayerInspector({
                 </button>
               )}
               <small>
-                Начало и конец — доли сцены. Переходы — доли времени объекта.
+                Начало и конец — в процентах сцены. Вход и выход вместе занимают
+                до 100% времени слоя.
               </small>
             </details>
             <details>
@@ -580,7 +752,7 @@ export function LayerInspector({
                 />
               </label>
             )}
-            {viewerId && canSavePreset(layer) && (
+            {viewerId && canSavePreset(source) && (
               <details key={layer.id}>
                 <summary>Сохранить как заготовку</summary>
                 <form
@@ -591,7 +763,7 @@ export function LayerInspector({
                     ).trim();
                     if (!name) return;
                     storePresets(
-                      [...readPresets(storageKey), copyPreset(layer, name)],
+                      [...readPresets(storageKey), copyPreset(source, name)],
                       "Сохранено в этом браузере. Откройте «＋ Объект» → «Мои заготовки».",
                     );
                   }}
@@ -674,14 +846,14 @@ export function LayerInspector({
                       const group = other.group ?? crypto.randomUUID();
                       commit(
                         layers.map((l) =>
-                          l === other || l === layer ? { ...l, group } : l,
+                          l === other || l === source ? { ...l, group } : l,
                         ),
                       );
                     }}
                   >
                     <option value="">Выбрать слой…</option>
                     {layers
-                      .filter((l) => l !== layer && !l.locked)
+                      .filter((l) => l !== source && !l.locked)
                       .map((l) => (
                         <option key={l.id} value={l.id}>
                           {l.name}
@@ -697,11 +869,11 @@ export function LayerInspector({
                 disabled={full}
                 onClick={() => {
                   const copy = {
-                    ...layer,
+                    ...offsetKeys(source, 3, 3),
                     id: crypto.randomUUID(),
                     group: undefined,
-                    x: Math.min(axisLimits(layer.width).max, layer.x + 3),
-                    y: Math.min(axisLimits(layer.height).max, layer.y + 3),
+                    x: Math.min(axisLimits(source.width).max, source.x + 3),
+                    y: Math.min(axisLimits(source.height).max, source.y + 3),
                   };
                   commit([...layers, copy]);
                   select(copy.id);
@@ -713,7 +885,7 @@ export function LayerInspector({
                 className="danger"
                 type="button"
                 onClick={() => {
-                  commit(layers.filter((l) => l !== layer));
+                  commit(layers.filter((l) => l !== source));
                   select();
                 }}
               >

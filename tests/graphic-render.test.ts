@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { getVideoMetadata } from "@remotion/renderer";
 import sharp from "sharp";
 import { renderVideo } from "../src/server/render-video.ts";
+import { snapshot } from "../src/video/keyframes.ts";
 import { createLayer } from "../src/video/layers.ts";
 import type { FrameFormat } from "../src/video/project-plan.ts";
 
@@ -23,6 +24,13 @@ test("graphic scenes export matching MP4 and poster in all three frame formats",
   for (const [format, width, height] of expectations) {
     const output = join(temp, format.replace(":", "-"));
     await mkdir(output);
+    const sticker = {
+      ...createLayer("face"),
+      x: 81,
+      y: 60,
+      width: 14,
+      height: 14,
+    };
     await renderVideo(
       {
         format,
@@ -35,6 +43,14 @@ test("graphic scenes export matching MP4 and poster in all three frame formats",
             graphic: {
               template: "title",
               layers: [
+                {
+                  ...sticker,
+                  rhythm: "bounce",
+                  keys: [
+                    snapshot({ ...sticker, emoji: "🔥" }, 0),
+                    snapshot({ ...sticker, x: 66, emoji: "🚀" }, 100),
+                  ],
+                },
                 {
                   ...createLayer("chat"),
                   x: 7,
@@ -72,6 +88,10 @@ test("graphic scenes export matching MP4 and poster in all three frame formats",
                 },
                 {
                   ...createLayer("record"),
+                  entrance: "pop",
+                  exit: "blur",
+                  fadeIn: 40,
+                  fadeOut: 40,
                   x: 35,
                   y: 13,
                   width: 16,
@@ -118,11 +138,22 @@ test("graphic scenes export matching MP4 and poster in all three frame formats",
       data[cheek] > 210 && data[cheek + 1] > 150 && data[cheek + 2] < 150,
       "yellow face",
     );
+    let emojiPixels = 0;
     let chatPixels = 0;
     let textPixels = 0;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const i = (y * width + x) * info.channels;
+        if (
+          x > width * 0.81 &&
+          x < width * 0.95 &&
+          y > height * 0.6 &&
+          y < height * 0.74 &&
+          data[i] > 210 &&
+          data[i + 1] < 165 &&
+          data[i + 2] < 85
+        )
+          emojiPixels++;
         if (
           x < width * 0.31 &&
           y > height * 0.21 &&
@@ -137,6 +168,7 @@ test("graphic scenes export matching MP4 and poster in all three frame formats",
         assert.ok(x > 40 && x < width - 40 && y > 40 && y < height - 40);
       }
     }
+    assert.ok(emojiPixels > 80, "color emoji in first keyframe");
     assert.ok(chatPixels > 60, "dialogue bubble");
     assert.ok(textPixels > 800, "poster should contain the bright title");
   }

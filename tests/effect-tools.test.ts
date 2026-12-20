@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { withEffectTools } from "../src/server/effect-tools.ts";
+import { snapshot } from "../src/video/keyframes.ts";
+import { createLayer } from "../src/video/layers.ts";
 
 test("all seven effect tools validate action parameters, access and material scope", async () => {
   let allowed = true;
@@ -91,9 +93,25 @@ test("object MCP checks scope, authorization, valid timing and removal", async (
       const edited = await call({
         operation: "update",
         objectId: chatId,
-        changes: { theme: "light", flip: true },
+        changes: {
+          theme: "light",
+          flip: true,
+          entrance: "left",
+          exit: "blur",
+          curve: "smooth",
+        },
       });
       assert.equal((edited.layers as { theme: string }[])[0].theme, "light");
+      assert.equal((edited.layers as { exit: string }[])[0].exit, "blur");
+      assert.ok(
+        (
+          await call({
+            operation: "update",
+            objectId: chatId,
+            changes: { fadeIn: 90 },
+          })
+        ).error,
+      );
       await call({ operation: "remove", objectId: chatId });
       const result = await call({
         operation: "add",
@@ -105,6 +123,44 @@ test("object MCP checks scope, authorization, valid timing and removal", async (
         "wink",
       );
       const objectId = (result.layers as { id: string }[])[0].id;
+      const face = createLayer("face");
+      const keys = [
+        snapshot({ ...face, emoji: "🥳" }, 0),
+        snapshot({ ...face, emoji: "👩🏽‍🚀" }, 100),
+      ];
+      const update = await call({
+        operation: "update",
+        objectId,
+        changes: { keys, rhythm: "bounce" },
+      });
+      assert.equal(
+        (update.layers as { keys: { emoji: string }[] }[])[0].keys[1].emoji,
+        "👩🏽‍🚀",
+      );
+      const styled = await call({
+        operation: "update",
+        objectId,
+        changes: { opacity: 42, expression: "cool" },
+      });
+      const points = (
+        styled.layers as {
+          keys: { emoji?: string; opacity: number; expression: string }[];
+        }[]
+      )[0].keys;
+      assert.ok(
+        points.every(
+          (k) => !k.emoji && k.opacity === 42 && k.expression === "cool",
+        ),
+      );
+      assert.ok(
+        (
+          await call({
+            operation: "update",
+            objectId,
+            changes: { keys: [keys[1], keys[0]] },
+          })
+        ).error,
+      );
       assert.ok(
         (
           await call({

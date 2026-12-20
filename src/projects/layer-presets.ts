@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { offsetKeys } from "../video/keyframes.ts";
 import { type Layer, layerIssue, layerSchema } from "../video/layers.ts";
 
 export function canSavePreset(layer: Layer) {
@@ -9,13 +10,17 @@ export function canSavePreset(layer: Layer) {
 }
 export function copyPreset(layer: Layer, name = layer.name): Layer {
   const { locked, hidden, group, ...props } = layer;
-  return {
-    ...props,
-    name,
-    id: crypto.randomUUID(),
-    x: (100 - layer.width) / 2,
-    y: (100 - layer.height) / 2,
-  };
+  return offsetKeys(
+    {
+      ...props,
+      name,
+      id: crypto.randomUUID(),
+      x: (100 - layer.width) / 2,
+      y: (100 - layer.height) / 2,
+    },
+    (100 - layer.width) / 2 - layer.x,
+    (100 - layer.height) / 2 - layer.y,
+  );
 }
 export function readPresets(key: string): Layer[] {
   try {
