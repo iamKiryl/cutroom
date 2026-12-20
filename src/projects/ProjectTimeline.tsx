@@ -128,6 +128,7 @@ function trackPosition(
 }
 
 function Tracks({
+  selectedLayer,
   plan,
   materials,
   player,
@@ -139,6 +140,7 @@ function Tracks({
   dropFrame,
   disabled,
 }: {
+  selectedLayer?: Layer;
   plan: EditablePlan;
   materials: Material[];
   player: RefObject<PlayerRef | null>;
@@ -263,6 +265,22 @@ function Tracks({
                   drag({ scene: index, effect: null }, ...args)
                 }
               >
+                {index === selectedScene &&
+                  selectedLayer?.keys?.map((point) => {
+                    const startTime = selectedLayer.start ?? 0;
+                    const at =
+                      startTime +
+                      (point.at * ((selectedLayer.end ?? 100) - startTime)) /
+                        100;
+                    return (
+                      <i
+                        className="key-marker"
+                        aria-hidden="true"
+                        key={point.at}
+                        style={{ left: `clamp(6px, ${at}%, calc(100% - 6px))` }}
+                      />
+                    );
+                  })}
                 {material && <img src={material.url} alt="" />}
                 {scene.graphic && (
                   <span
@@ -905,6 +923,8 @@ export default function ProjectTimeline({
               <fieldset disabled={busy}>
                 <LayerInspector
                   key={`${viewerId}:${scene.id}`}
+                  player={player}
+                  offset={sceneOffset(plan, selection.scene)}
                   viewerId={viewerId}
                   layers={layers}
                   selected={chosen?.id}
@@ -1257,6 +1277,7 @@ export default function ProjectTimeline({
           <div className="timeline-dock">
             {scene && (
               <Tracks
+                selectedLayer={chosen}
                 playing={playing}
                 plan={plan}
                 materials={materials}

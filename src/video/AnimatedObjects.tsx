@@ -7,6 +7,10 @@ export function Face({ layer }: { layer: Layer }) {
   const time = (frame * (layer.speed ?? 1)) / fps;
   const expression = layer.expression ?? "smile";
   const blink = Math.max(0, 1 - Math.abs((time % 2.1) - 0.85) / 0.12);
+  const glasses = expression === "cool",
+    laugh = expression === "laugh",
+    sad = expression === "sad",
+    sleep = expression === "sleep";
   const wow = expression === "wow";
   return (
     <div
@@ -20,7 +24,53 @@ export function Face({ layer }: { layer: Layer }) {
         color: "#391f27",
       }}
     >
+      {glasses && (
+        <div
+          style={{
+            position: "absolute",
+            left: "5%",
+            top: "31%",
+            width: "90%",
+            height: "4%",
+            background: "currentColor",
+          }}
+        />
+      )}
       {["left", "right"].map((side) => {
+        if (glasses)
+          return (
+            <div
+              key={side}
+              style={{
+                position: "absolute",
+                [side]: "10%",
+                top: "26%",
+                width: "36%",
+                height: "24%",
+                borderRadius: "16% 16% 44% 44%",
+                background:
+                  "linear-gradient(125deg,#221d2b 30%,#605376 31% 40%,#221d2b 41%)",
+                translate: `0 ${2 * Math.sin(time * 5)}%`,
+              }}
+            />
+          );
+        if (laugh || sleep)
+          return (
+            <div
+              key={side}
+              style={{
+                position: "absolute",
+                [side]: "18%",
+                top: "32%",
+                width: "22%",
+                height: "11%",
+                background: "currentColor",
+                clipPath:
+                  "polygon(0 100%, 12% 40%, 33% 10%,50% 0,67% 10%,88% 40%,100% 100%,72% 66%,50% 55%,28% 66%)",
+                rotate: sleep ? "180deg" : "0deg",
+              }}
+            />
+          );
         const wink = expression === "wink" && side === "right";
         const hearts = expression === "love";
         return (
@@ -58,20 +108,38 @@ export function Face({ layer }: { layer: Layer }) {
           </div>
         );
       })}
+      {sad && (
+        <div
+          style={{
+            position: "absolute",
+            top: "50%",
+            right: "24%",
+            width: "11%",
+            height: "14%",
+            background: "#51bfff",
+            borderRadius: "0 50% 50%",
+            rotate: "45deg",
+            translate: `0 ${(time % 1) * 85}%`,
+            opacity: 1 - (time % 1),
+          }}
+        />
+      )}
       <div
         style={{
           position: "absolute",
-          top: "61%",
-          left: wow ? "39%" : "29%",
-          width: wow ? "22%" : "42%",
-          height: "22%",
+          rotate: sad ? "180deg" : "0deg",
+          top: laugh ? "54%" : "61%",
+          left: wow || sleep ? "39%" : "29%",
+          width: wow || sleep ? "22%" : "42%",
+          height: laugh ? "32%" : sad ? "11%" : sleep ? "14%" : "22%",
           background: "currentColor",
           overflow: "hidden",
-          borderRadius: wow ? "50%" : "10% 10% 60% 60% / 15% 15% 100% 100%",
-          scale: `1 ${1 + 0.08 * Math.sin(time * 5)}`,
+          borderRadius:
+            wow || sleep ? "50%" : "10% 10% 60% 60% / 15% 15% 100% 100%",
+          scale: `1 ${1 + (sleep ? 0.3 : laugh ? 0.14 : 0.08) * Math.sin(time * (laugh ? 12 : 5))}`,
         }}
       >
-        {!wow && (
+        {!wow && !sad && !sleep && (
           <div
             style={{
               position: "absolute",

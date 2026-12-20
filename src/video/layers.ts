@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parseDialogue, sampleDialogue } from "./dialogue.ts";
+import { keyLimit, keySchema, pointFields, typeText } from "./keyframes.ts";
 
 export const layerNames = {
   text: "Текст",
@@ -44,6 +45,10 @@ export const expressions = {
   wink: "Подмигивание",
   love: "Сердечки",
   wow: "Удивление",
+  cool: "В очках",
+  laugh: "Смех",
+  sad: "Грусть",
+  sleep: "Сонный",
 };
 export const accents = {
   none: "Без эффекта",
@@ -52,7 +57,7 @@ export const accents = {
   halo: "Волны",
 };
 export const skins = { silver: "Серебро", night: "Графит", berry: "Сирень" };
-const coordinate = z.number().min(-100).max(100);
+
 const percent = z.number().min(0).max(100);
 export const layerSchema = z.strictObject({
   id: z.uuid(),
@@ -70,14 +75,10 @@ export const layerSchema = z.strictObject({
   ]),
   name: z.string().max(80),
   text: z.string().max(220),
-  color: z.string().regex(/^#[0-9a-f]{6}$/i),
-  x: coordinate,
-  y: coordinate,
-  width: percent.min(1),
-  height: percent.min(1),
-  angle: z.number().min(-360).max(360),
-  opacity: percent,
-  size: z.number().min(1).max(30),
+  ...pointFields,
+  keys: z.array(keySchema).min(1).max(keyLimit).optional(),
+  keyCurve: z.enum(["linear", "smooth"]).optional(),
+  rhythm: z.enum(["none", "bounce", "shake", "glow"]).optional(),
   radius: percent,
   font: z.enum(["sans", "serif", "mono"]).optional(),
   assetId: z.uuid().optional(),
@@ -108,7 +109,7 @@ export const layerSchema = z.strictObject({
     .string()
     .regex(/^#[0-9a-f]{6}$/i)
     .optional(),
-  expression: z.enum(["smile", "wink", "love", "wow"]).optional(),
+
   skin: z.enum(["silver", "night", "berry"]).optional(),
   bars: z.number().int().min(6).max(48).optional(),
   speed: z.number().min(0.25).max(3).optional(),
@@ -210,6 +211,23 @@ export function layerIssue(layers: Layer[]) {
       if (error) return error;
     } else if (l.dialogue !== undefined)
       return "Текст переписки доступен только в блоке «Переписка».";
+    if (l.kind !== "face" && (l.emoji || l.keys?.some((k) => k.emoji)))
+      return "Эмодзи доступны в слое «Смайлик».";
+    let last = -1;
+    for (const k of l.keys ?? []) {
+      if (k.at <= last)
+        return "Расположите ключевые кадры по времени без повторов.";
+      last = k.at;
+      const x = axisLimits(k.width),
+        y = axisLimits(k.height);
+      if (
+        k.x < x.min - 1e-6 ||
+        k.x > x.max + 1e-6 ||
+        k.y < y.min - 1e-6 ||
+        k.y > y.max + 1e-6
+      )
+        return "В ключевом кадре объект выходит за границы.";
+    }
     const clamped = keepInFrame(l);
     if (Math.abs(l.x - clamped.x) > 1e-6 || Math.abs(l.y - clamped.y) > 1e-6)
       return "Оставьте в кадре часть объекта или нажмите «В центр».";
@@ -311,8 +329,12 @@ export function layerPose(
   const phase = t === 1 ? 1 : cycles % 1;
   const transition = transitionAt(l, t);
   const wave = Math.sin(phase * Math.PI * 2);
+  const beat = Math.sin(Math.PI * phase) ** 2;
+  const bounce = l.rhythm === "bounce" ? beat : 0;
+  const shake = l.rhythm === "shake" ? Math.sin(phase * Math.PI * 8) * beat : 0;
   const scale =
     transition.scale *
+    (1 + 0.07 * bounce) *
     (l.motion === "grow"
       ? 0.2 + phase * 0.8
       : l.motion === "pulse"
@@ -320,11 +342,13 @@ export function layerPose(
         : 1);
   const angle =
     l.angle +
+    shake * 5 +
     (l.motion === "rotate" ? 360 * phase : l.motion === "swing" ? wave * 9 : 0);
   const x =
     l.x + transition.x + (l.motion === "move" ? (l.dx ?? 15) * phase : 0);
   const y =
-    l.y +
+    l.y -
+    bounce * Math.min(9, l.height * 0.25) +
     transition.y +
     (l.motion === "move"
       ? (l.dy ?? 0) * phase
@@ -366,6 +390,7 @@ export function layerPose(
   return {
     visible: !l.hidden && time >= start && time <= end,
     opacity: (transition.opacity * l.opacity) / 100,
+    glow: l.rhythm === "glow" ? beat : 0,
     blur: transition.blur,
     x: x + adjustX,
     y: y + adjustY,
@@ -375,12 +400,7 @@ export function layerPose(
     contentHeight: h,
     angle,
     scale,
-    text:
-      l.motion === "type"
-        ? Array.from(l.text)
-            .slice(0, Math.ceil(Array.from(l.text).length * phase))
-            .join("")
-        : l.text,
+    text: l.motion === "type" ? typeText(l.text, phase) : l.text,
     progress: t,
   };
 }

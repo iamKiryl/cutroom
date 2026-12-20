@@ -2,6 +2,7 @@ import { type PointerEvent, useRef, useState } from "react";
 import { AbsoluteFill, Img, useCurrentFrame, useVideoConfig } from "remotion";
 import { Face, RecordDisc, Surround } from "./AnimatedObjects";
 import { Dialogue } from "./ChatBubbles";
+import { keyAtFrame, putKey, sample } from "./keyframes";
 import { axisLimits, keepInFrame, type Layer, layerPose } from "./layers";
 import { typingFonts } from "./typing-style";
 
@@ -183,6 +184,9 @@ export function LayerStack({
   const [draft, setDraft] = useState<Layer[]>();
   const time = (frame * 100) / Math.max(1, duration - 1);
   const unit = Math.min(width, height);
+  const sampled = layers.map((l) =>
+    l.keys ? sample(l, keyAtFrame(l, frame, duration)) : l,
+  );
   function cancel() {
     gesture.current = null;
     setDraft(undefined);
@@ -223,7 +227,7 @@ export function LayerStack({
             </AbsoluteFill>
           ),
       )}
-      {(draft ?? layers).map((l) => {
+      {(draft ?? sampled).map((l) => {
         const pose = layerPose(
           l,
           time,
@@ -232,7 +236,14 @@ export function LayerStack({
         );
         if (!pose.visible) return null;
         const filter =
-          pose.blur > 0 ? `blur(${pose.blur * unit * 0.018}px)` : undefined;
+          [
+            pose.blur > 0 ? `blur(${pose.blur * unit * 0.018}px)` : "",
+            pose.glow > 0
+              ? `drop-shadow(0 0 ${pose.glow * unit * 0.022}px ${l.accentColor ?? l.color})`
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" ") || undefined;
         const chosen = editing?.selected === l.id;
         const interactive = !!editing && !l.locked;
         const shape =
@@ -290,7 +301,7 @@ export function LayerStack({
                   e.target.hasAttribute("data-resize"),
                 adjustX: pose.adjustX,
                 adjustY: pose.adjustY,
-                initial: layers,
+                initial: sampled,
                 layer: l,
               };
               editing.select(l.id);
@@ -306,7 +317,18 @@ export function LayerStack({
               const g = gesture.current;
               if (!g) return;
               if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > 2)
-                editing?.commit(moved(g, e));
+                editing?.commit(
+                  moved(g, e).map((next, i) => {
+                    const source = layers[i];
+                    if (next === g.initial[i]) return source;
+                    if (!source.keys) return next;
+                    return putKey(
+                      source,
+                      keyAtFrame(source, frame, duration),
+                      next,
+                    );
+                  }),
+                );
               cancel();
             }}
             onPointerCancel={cancel}
@@ -379,7 +401,24 @@ export function LayerStack({
                   style={{ width: diameter, height: diameter, flexShrink: 0 }}
                 >
                   {l.kind === "face" ? (
-                    <Face layer={l} />
+                    l.emoji ? (
+                      <div
+                        style={{
+                          fontFamily:
+                            '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif',
+                          fontSize: diameter * 0.83,
+                          lineHeight: 1,
+                          width: "100%",
+                          height: "100%",
+                          display: "grid",
+                          placeItems: "center",
+                        }}
+                      >
+                        {l.emoji}
+                      </div>
+                    ) : (
+                      <Face layer={l} />
+                    )
                   ) : (
                     <RecordDisc color={l.color} />
                   )}
