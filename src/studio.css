@@ -1,3 +1,55 @@
+.audio-fields {
+  margin: 0 0 8px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+  font-size: 13px;
+}
+.audio-fields summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: 4px 0;
+}
+.audio-fields label {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  margin: 9px 0;
+}
+.audio-fields .beat-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.audio-fields input[type="checkbox"] {
+  width: auto;
+}
+.audio-fields input,
+.audio-fields select {
+  min-width: 0;
+  width: 100%;
+  accent-color: var(--accent);
+}
+.beat-track {
+  height: 24px;
+  position: relative;
+  background: #71c5ab15;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.beat-track button::after {
+  content: "";
+  display: block;
+  width: 2px;
+  height: 40%;
+  margin: auto;
+  background: #77c6ba;
+}
+.beat-track button:nth-child(4n + 1)::after,
+.beat-track button:hover::after {
+  height: 85%;
+  background: #a6f1dc;
+}
+
 .component-preview {
   display: flex;
   justify-content: center;
@@ -685,4 +737,15 @@ body:has(.studio) .site-header {
   rotate: 45deg;
   translate: -50% 0;
   pointer-events: none;
+}
+
+.studio .beat-track button {
+  position: absolute;
+  height: 100%;
+  min-width: 0;
+  width: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  transform: translateX(-4px);
 }

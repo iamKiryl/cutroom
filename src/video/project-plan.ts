@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { maxBeatSeconds } from "./beat.ts";
 import { keepInFrame, layerIssue } from "./layers.ts";
 import type { editablePlanSchema, videoPlanSchema } from "./project-schema.ts";
 
@@ -35,6 +36,7 @@ export type ProjectVideo = { id: string; plan: VideoPlan; revision: number };
 
 export function editPlan(plan: VideoPlan): EditablePlan {
   return {
+    ...(plan.audio ? { audio: plan.audio } : {}),
     ...(plan.format ? { format: plan.format } : {}),
     scenes: plan.scenes.map((scene, index) => {
       if ("actions" in scene) return scene;
@@ -116,6 +118,8 @@ export function planIssue(
   )
     return "В плане должны использоваться оба выбранных изображения.";
   const duration = planDuration(plan);
+  if (plan.audio && duration > projectVideo.fps * maxBeatSeconds)
+    return "Аудиодорожка доступна для роликов до 5 минут.";
   if (
     !Number.isSafeInteger(duration) ||
     (generated && duration !== projectVideo.durationInFrames)
