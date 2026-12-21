@@ -24,6 +24,7 @@ import {
   transitionStyle,
   transitionTimes,
 } from "../video/layers";
+import type { FrameFormat } from "../video/project-plan";
 import { BlockCard } from "./BlockCard";
 import { ComponentBuilder } from "./ComponentBuilder";
 import { DialogueFields } from "./DialogueFields";
@@ -44,6 +45,7 @@ export function LayerInspector({
   player,
   offset,
   frames,
+  format,
   seekFrame,
   resize,
   viewerId,
@@ -56,6 +58,7 @@ export function LayerInspector({
   player: RefObject<PlayerRef | null>;
   offset: number;
   frames: number;
+  format: FrameFormat;
   seekFrame: (frame: number) => void;
   resize: (frames: number) => void;
   viewerId?: string;
@@ -243,6 +246,8 @@ export function LayerInspector({
       </div>
       {viewerId && (adding || !layers.length || full) && (
         <ComponentBuilder
+          frames={frames}
+          format={format}
           key={viewerId}
           viewerId={viewerId}
           layers={layers}

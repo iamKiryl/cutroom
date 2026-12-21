@@ -1,25 +1,33 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { type Layer, layerNames } from "../video/layers";
+import type { FrameFormat } from "../video/project-plan";
+import { ComponentCard } from "./ComponentCard";
 import {
   type ComponentPreset,
+  componentLimit,
   componentSchema,
-  instantiate,
+  importComponent,
   readComponents,
 } from "./components";
 
 export function ComponentBuilder({
   viewerId,
+  format,
+  frames,
   layers,
   selected,
   insert,
   notify,
 }: {
   viewerId: string;
+  format: FrameFormat;
+  frames: number;
   layers: Layer[];
   selected?: Layer;
   insert: (layers: Layer[]) => void;
   notify: (message: string) => void;
 }) {
+  const picker = useRef<HTMLInputElement>(null);
   const key = `cutroom:components:v1:${viewerId}`;
   const [items, setItems] = useState(() => readComponents(key));
   const [error, setError] = useState("");
@@ -108,76 +116,61 @@ export function ComponentBuilder({
         <>
           <strong className="library-title">Мои компоненты</strong>
           {items.map((item) => (
-            <details key={item.id}>
-              <summary>
-                {item.name} · {item.parts.length}
-              </summary>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  insert(
-                    instantiate(
-                      item,
-                      new FormData(e.currentTarget),
-                      layers.length,
-                    ),
-                  );
-                }}
-              >
-                {item.parts.map(({ layer: l, text, color }, i) => (
-                  <div key={l.id}>
-                    {text && (
-                      <label>
-                        {i + 1}. {l.name} · текст
-                        <input
-                          name={`text-${l.id}`}
-                          defaultValue={l.text}
-                          maxLength={220}
-                        />
-                      </label>
-                    )}
-                    {color && (
-                      <label>
-                        {i + 1}. {l.name} · цвет
-                        <input
-                          name={`color-${l.id}`}
-                          type="color"
-                          defaultValue={l.color}
-                        />
-                      </label>
-                    )}
-                    {color && l.keys && (
-                      <small>
-                        Новый цвет заменит цвет во всех ключевых кадрах слоя.
-                      </small>
-                    )}
-                  </div>
-                ))}
-                {layers.length + item.parts.length > 30 ? (
-                  <small>Недостаточно места в сцене. Максимум 30 слоёв.</small>
-                ) : (
-                  <button type="submit">Вставить компонент</button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        `Удалить компонент «${item.name}» из библиотеки?`,
-                      )
-                    )
-                      store(
-                        readComponents(key).filter((x) => x.id !== item.id),
-                      );
-                  }}
-                >
-                  Удалить из библиотеки
-                </button>
-              </form>
-            </details>
+            <ComponentCard
+              key={item.id}
+              item={item}
+              format={format}
+              frames={frames}
+              used={layers.length}
+              insert={insert}
+              save={(next) =>
+                store(
+                  readComponents(key).map((x) => (x.id === item.id ? next : x)),
+                )
+              }
+              remove={() =>
+                store(readComponents(key).filter((x) => x.id !== item.id))
+              }
+            />
           ))}
         </>
       )}
+      <input
+        ref={picker}
+        type="file"
+        hidden
+        accept=".json,application/json"
+        aria-label="Файл компонента"
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (!file) return;
+          try {
+            if (file.size > componentLimit)
+              throw new Error("Максимальный размер компонента — 512 КБ.");
+            const imported = importComponent(await file.text());
+            const current = readComponents(key);
+            if (current.some((x) => x.name === imported.name)) {
+              const base = imported.name.slice(0, 70);
+              let i = 2;
+              do {
+                imported.name = `${base} (${i++})`;
+              } while (current.some((x) => x.name === imported.name));
+            }
+            if (store([...current, imported]))
+              notify("Компонент добавлен в библиотеку.");
+          } catch (err) {
+            setError(
+              err instanceof Error
+                ? err.message
+                : "Не удалось открыть компонент.",
+            );
+          }
+        }}
+      />
+      <button type="button" onClick={() => picker.current?.click()}>
+        Импортировать компонент
+      </button>
       {error && <small role="alert">{error}</small>}
     </div>
   );

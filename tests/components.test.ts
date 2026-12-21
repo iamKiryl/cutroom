@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { componentSchema, instantiate } from "../src/projects/components.ts";
+import {
+  componentLimit,
+  componentSchema,
+  exportComponent,
+  importComponent,
+  instantiate,
+} from "../src/projects/components.ts";
 import { snapshot } from "../src/video/keyframes.ts";
 import { createLayer } from "../src/video/layers.ts";
 
@@ -61,4 +67,32 @@ test("components reject missing or duplicate layers and project-bound assets", (
     componentSchema.safeParse({ ...item, parts: item.parts.slice(1) }).success,
     false,
   );
+});
+
+test("component JSON round trip preserves keys and controls with a fresh library ID", () => {
+  const original = componentSchema.parse(fixture());
+  const raw = exportComponent(original);
+  const copy = importComponent(raw);
+  assert.notEqual(copy.id, original.id);
+  assert.notEqual(copy.id, importComponent(raw).id);
+  assert.deepEqual(copy.parts, JSON.parse(JSON.stringify(original.parts)));
+  assert.equal(copy.name, original.name);
+});
+test("component file rejects oversized, malformed and incompatible data", () => {
+  const raw = exportComponent(componentSchema.parse(fixture()));
+  const file = JSON.parse(raw);
+  assert.throws(
+    () => importComponent("я".repeat(componentLimit / 2 + 1)),
+    /512/,
+  );
+  assert.throws(() => importComponent("{"), /JSON/);
+  for (const bad of [
+    { ...file, version: 2 },
+    { ...file, format: "cutroom.block" },
+    { ...file, extra: true },
+  ]) {
+    assert.throws(() => importComponent(JSON.stringify(bad)), /версии/);
+  }
+  file.component.parts[0].layer = createLayer("image", crypto.randomUUID());
+  assert.throws(() => importComponent(JSON.stringify(file)), /версии/);
 });

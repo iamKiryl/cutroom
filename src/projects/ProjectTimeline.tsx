@@ -922,6 +922,7 @@ export default function ProjectTimeline({
             {scene?.graphic && !action && !catalog && (
               <fieldset disabled={busy}>
                 <LayerInspector
+                  format={plan.format ?? "9:16"}
                   key={`${viewerId}:${scene.id}`}
                   player={player}
                   offset={sceneOffset(plan, selection.scene)}

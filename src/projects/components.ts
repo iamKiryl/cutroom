@@ -53,3 +53,45 @@ export function instantiate(
     return layerSchema.parse(next);
   });
 }
+
+export const componentLimit = 512 * 1024;
+const fileSchema = z.strictObject({
+  format: z.literal("cutroom.component"),
+  version: z.literal(1),
+  component: componentSchema,
+});
+function checkSize(raw: string) {
+  if (new TextEncoder().encode(raw).length > componentLimit)
+    throw new Error("Максимальный размер компонента — 512 КБ.");
+}
+export function exportComponent(component: ComponentPreset) {
+  const raw = JSON.stringify(
+    fileSchema.parse({ format: "cutroom.component", version: 1, component }),
+  );
+  checkSize(raw);
+  return raw;
+}
+export function importComponent(raw: string) {
+  checkSize(raw);
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw new Error("Не удалось прочитать JSON.");
+  }
+  const file = fileSchema.safeParse(value);
+  if (!file.success)
+    throw new Error(
+      "Нужен файл компонента Cutroom версии 1 без внешних изображений.",
+    );
+  return { ...file.data.component, id: crypto.randomUUID() };
+}
+export function downloadComponent(item: ComponentPreset) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(
+    new Blob([exportComponent(item)], { type: "application/json" }),
+  );
+  link.download = `${item.name.replace(/[^\p{L}\p{N} _-]/gu, "_")}.component.cutroom.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}

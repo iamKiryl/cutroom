@@ -1,3 +1,20 @@
+.component-preview {
+  display: flex;
+  justify-content: center;
+  background: #101116;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.component-actions {
+  display: flex;
+  gap: 4px;
+}
+.component-actions button:not(:last-child) {
+  flex: 1;
+}
+.component-builder input[type="checkbox"] {
+  flex-shrink: 0;
+}
 .component-builder,
 .component-builder form {
   display: grid;
