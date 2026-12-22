@@ -18,7 +18,7 @@ export function ProjectVersions({
 }) {
   const { t } = useTranslation("versions");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Error>();
   const root = `/workspace/${project.id}/versions/${version.id}`;
   const status = project.exports.find(
     ({ versionId }) => versionId === version.id,
@@ -27,14 +27,14 @@ export function ProjectVersions({
   const historical = project.video?.id !== version.id;
 
   async function act(action: "restore" | "export" | "publish") {
-    setError("");
+    setError(undefined);
     setBusy(true);
     try {
       await api(`${root}/${action}`, json("POST", {}));
       await refresh();
       if (action === "restore") select(null);
     } catch (error) {
-      setError(errorMessage(error));
+      setError(error instanceof Error ? error : new Error());
     } finally {
       setBusy(false);
     }
@@ -51,7 +51,7 @@ export function ProjectVersions({
           onChange={(event) => {
             const id = event.currentTarget.value;
             select(id === project.video?.id ? null : id);
-            setError("");
+            setError(undefined);
           }}
         >
           {project.versions.map((item, index) => (
@@ -104,7 +104,7 @@ export function ProjectVersions({
         )}
         {isPublished && <p role="status">{t("live")}</p>}
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{errorMessage(error)}</p>}
     </section>
   );
 }

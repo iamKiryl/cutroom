@@ -1,3 +1,4 @@
+import { defaultValidation, type Validation } from "../i18n/validation.ts";
 export const sampleDialogue =
   "Я: Идём на концерт? 🎶\nМира: Уже у сцены!\nЯ: Бегу 🏃";
 export type Message = {
@@ -7,7 +8,10 @@ export type Message = {
   start: number;
   weight: number;
 };
-export function parseDialogue(source: string) {
+export function parseDialogue(
+  source: string,
+  translate: Validation = defaultValidation,
+) {
   const messages: Message[] = [];
   const names = new Set<string>();
   let total = 0;
@@ -16,23 +20,19 @@ export function parseDialogue(source: string) {
     total: 0,
     error,
   });
-  if (source.length > 4000) return fail("Сократите диалог до 4000 символов.");
+  if (source.length > 4000) return fail(translate("length"));
   for (const [i, line] of source.split(/\r?\n/).entries()) {
     if (!line.trim()) continue;
     const colon = line.indexOf(":");
     const author = line.slice(0, colon).trim(),
       body = line.slice(colon + 1).trim();
     if (colon < 1 || !author || !body)
-      return fail(`Строка ${i + 1} — укажите «Имя: сообщение».`);
+      return fail(translate("syntax", { number: i + 1 }));
     if (author.length > 32 || body.length > 400)
-      return fail(
-        `Строка ${i + 1} — до 32 символов в имени и 400 в сообщении.`,
-      );
+      return fail(translate("lineLimit", { number: i + 1 }));
     names.add(author);
-    if (names.size > 2)
-      return fail("Пока поддерживается диалог двух участников.");
-    if (messages.length >= 60)
-      return fail("Разделите диалог на сцены по 60 сообщений.");
+    if (names.size > 2) return fail(translate("participants"));
+    if (messages.length >= 60) return fail(translate("messages"));
     const weight = 1.1 + Array.from(body).length / 16;
     messages.push({
       author,
@@ -43,8 +43,7 @@ export function parseDialogue(source: string) {
     });
     total += weight;
   }
-  if (!messages.length)
-    return fail("Вставьте диалог в формате «Имя: сообщение».");
+  if (!messages.length) return fail(translate("empty"));
   return { messages, total, error: "" };
 }
 export function dialogueFrames(source: string, speed: number, fps: number) {

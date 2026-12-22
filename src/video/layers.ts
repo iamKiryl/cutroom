@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { defaultValidation, type Validation } from "../i18n/validation.ts";
 import { parseDialogue, sampleDialogue } from "./dialogue.ts";
 import { keyLimit, keySchema, pointFields, typeText } from "./keyframes.ts";
 
@@ -100,6 +101,7 @@ export const layerSchema = z.strictObject({
   dy: z.number().min(-100).max(100).optional(),
   repeat: z.number().int().min(1).max(20).optional(),
   playAt: percent.optional(),
+  statusLanguage: z.enum(["ru", "en"]).optional(),
   dialogue: z.string().max(4000).optional(),
   theme: z.enum(["light", "dark", "glass"]).optional(),
   typing: z.boolean().optional(),
@@ -202,21 +204,22 @@ export function transitionTimes(layer: Layer) {
     leave: layer.fadeOut ?? (layer.exit ? 15 : 0),
   };
 }
-export function layerIssue(layers: Layer[]) {
+export function layerIssue(
+  layers: Layer[],
+  translate: Validation = defaultValidation,
+) {
   if (new Set(layers.map((l) => l.id)).size !== layers.length)
-    return "Повторяется ID объекта.";
+    return translate("duplicate");
   for (const l of layers) {
     if (l.kind === "chat") {
-      const { error } = parseDialogue(l.dialogue ?? "");
+      const { error } = parseDialogue(l.dialogue ?? "", translate);
       if (error) return error;
-    } else if (l.dialogue !== undefined)
-      return "Текст переписки доступен только в блоке «Переписка».";
+    } else if (l.dialogue !== undefined) return translate("dialogue");
     if (l.kind !== "face" && (l.emoji || l.keys?.some((k) => k.emoji)))
-      return "Эмодзи доступны в слое «Смайлик».";
+      return translate("emoji");
     let last = -1;
     for (const k of l.keys ?? []) {
-      if (k.at <= last)
-        return "Расположите ключевые кадры по времени без повторов.";
+      if (k.at <= last) return translate("order");
       last = k.at;
       const x = axisLimits(k.width),
         y = axisLimits(k.height);
@@ -226,19 +229,16 @@ export function layerIssue(layers: Layer[]) {
         k.y < y.min - 1e-6 ||
         k.y > y.max + 1e-6
       )
-        return "В ключевом кадре объект выходит за границы.";
+        return translate("bounds");
     }
     const clamped = keepInFrame(l);
     if (Math.abs(l.x - clamped.x) > 1e-6 || Math.abs(l.y - clamped.y) > 1e-6)
-      return "Оставьте в кадре часть объекта или нажмите «В центр».";
-    if ((l.kind === "image") !== !!l.assetId)
-      return "Выберите изображение проекта.";
-    if ((l.start ?? 0) >= (l.end ?? 100))
-      return "Начало объекта должно быть раньше конца.";
+      return translate("center");
+    if ((l.kind === "image") !== !!l.assetId) return translate("image");
+    if ((l.start ?? 0) >= (l.end ?? 100)) return translate("time");
     const { entry, leave } = transitionTimes(l);
-    if (entry + leave > 100) return "Сократите появление или затухание.";
-    if (l.motion === "type" && l.kind !== "text")
-      return "Печать доступна для текста.";
+    if (entry + leave > 100) return translate("transition");
+    if (l.motion === "type" && l.kind !== "text") return translate("typing");
   }
   return null;
 }

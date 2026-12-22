@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { displayLayer } from "../i18n/catalog";
 import { beatFrames } from "../video/beat";
 import type { Layer } from "../video/layers";
 import ProjectPlayer, { type Target } from "../video/ProjectPlayer";
@@ -47,6 +48,7 @@ import type { Material } from "./types";
 
 function newGraphicScene(
   template: NonNullable<Scene["graphic"]>["template"],
+  title = "",
 ): Scene {
   return {
     id: crypto.randomUUID(),
@@ -54,12 +56,7 @@ function newGraphicScene(
     durationInFrames: 90,
     graphic: {
       template,
-      title: {
-        blank: "",
-        title: "Заголовок",
-        statement: "Тезис",
-        cta: "Попробуйте Cutroom",
-      }[template],
+      title,
       subtitle: "",
       background: {
         blank: "#20232d",
@@ -162,7 +159,7 @@ function Tracks({
     cancelled: boolean,
   ) => void;
 }) {
-  const { t } = useTranslation("timeline");
+  const { t, i18n } = useTranslation("timeline");
   const [zoom, setZoom] = useState(1);
   const scroll = useRef<HTMLDivElement>(null);
   const selectedScene = selection.scene;
@@ -301,7 +298,11 @@ function Tracks({
                     {index + 1}.{" "}
                     {material?.name ??
                       (scene.graphic?.title ||
-                        scene.graphic?.layers?.[0]?.name ||
+                        (scene.graphic?.layers?.[0] &&
+                          displayLayer(
+                            scene.graphic.layers[0],
+                            i18n.language,
+                          )) ||
                         t("canvas"))}
                   </b>
                   <small>
@@ -433,7 +434,8 @@ export default function ProjectTimeline({
   readOnly?: boolean;
   locked?: boolean;
 }) {
-  const { t } = useTranslation("timeline");
+  const { t, i18n } = useTranslation("timeline");
+  const { t: content } = useTranslation("content");
   const [committed, setPlan] = useState<EditablePlan>(() =>
     video
       ? openSavedPlan(video.plan)
@@ -469,7 +471,7 @@ export default function ProjectTimeline({
   const [isSaving, setBusy] = useState(false);
   const busy = locked || isSaving;
   const saving = useRef(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Error | "noRoom">();
   const player = useRef<PlayerRef>(null);
   const total = planDuration(plan);
   const dirty = committed !== saved;
@@ -477,7 +479,10 @@ export default function ProjectTimeline({
   const actionIndex = selection.effect;
   const action = actionIndex === null ? undefined : scene?.actions[actionIndex];
   const materialsInPlan = planMaterials(saved);
-  const issue = planIssue(plan, materialsInPlan);
+  const { t: validation } = useTranslation("validation");
+  const issue = planIssue(plan, materialsInPlan, false, (key, params) =>
+    validation(key, params ?? { number: "" }),
+  );
 
   useEffect(() => {
     onDirty(dirty || isSaving);
@@ -492,11 +497,15 @@ export default function ProjectTimeline({
   useEffect(() => {
     onFocusLayer(
       scene?.id && chosen
-        ? { sceneId: scene.id, objectId: chosen.id, name: chosen.name }
+        ? {
+            sceneId: scene.id,
+            objectId: chosen.id,
+            name: displayLayer(chosen, i18n.language),
+          }
         : undefined,
     );
     return () => onFocusLayer(undefined);
-  }, [scene?.id, chosen, onFocusLayer]);
+  }, [scene?.id, chosen, onFocusLayer, i18n.language]);
   const hasPlayer = total > 0;
   useEffect(() => {
     const current = player.current;
@@ -652,7 +661,7 @@ export default function ProjectTimeline({
     history.current.undo.push(snapshot());
     history.current.redo = [];
     setPlan(next);
-    setError("");
+    setError(undefined);
   }
 
   function goHistory(direction: "undo" | "redo") {
@@ -723,7 +732,7 @@ export default function ProjectTimeline({
   }
 
   function updateScene(change: (scene: Scene) => Scene) {
-    setError("");
+    setError(undefined);
     edit({
       ...plan,
       scenes: plan.scenes.map((item, index) =>
@@ -757,7 +766,7 @@ export default function ProjectTimeline({
         sceneOffset(plan, selection.scene),
       selection.effect,
     );
-    setError("");
+    setError(undefined);
   }
 
   async function save() {
@@ -765,7 +774,7 @@ export default function ProjectTimeline({
     saving.current = true;
     setBusy(true);
     setTargeting(false);
-    setError("");
+    setError(undefined);
     try {
       const result = await api<ProjectVideo>(
         `/workspace/${projectId}/video`,
@@ -779,7 +788,7 @@ export default function ProjectTimeline({
       setSaved(plan);
       await onSaved(result.id);
     } catch (error) {
-      setError(errorMessage(error));
+      setError(error instanceof Error ? error : new Error());
     } finally {
       saving.current = false;
       setBusy(false);
@@ -801,7 +810,7 @@ export default function ProjectTimeline({
       current.actions.length >= 20 ||
       (kind === "move_cursor" && current.durationInFrames < 2)
     ) {
-      setError(t("noRoom"));
+      setError("noRoom");
       return;
     }
     const minimum = kind === "move_cursor" ? 2 : 1;
@@ -824,7 +833,7 @@ export default function ProjectTimeline({
       enabled: true,
       area,
       ...(kind === "type_text" ? { typingStyle: {} } : {}),
-      text: kind === "type_text" ? "Текст" : null,
+      text: kind === "type_text" ? content("typeText") : null,
       count: kind === "reveal" ? 4 : null,
       ...(kind === "move_cursor" ? { path: [] } : {}),
     };
@@ -1353,7 +1362,13 @@ export default function ProjectTimeline({
                     onClick={() => {
                       const updated = {
                         ...plan,
-                        scenes: [...plan.scenes, newGraphicScene(template)],
+                        scenes: [
+                          ...plan.scenes,
+                          newGraphicScene(
+                            template,
+                            template === "blank" ? "" : content(template),
+                          ),
+                        ],
                       };
                       showProperties();
                       setCatalog(false);
@@ -1436,7 +1451,11 @@ export default function ProjectTimeline({
                 {dirty ? t("dirty") : video ? t("saved") : t("draft")}
               </span>
               {scene && issue && <p role="alert">{issue}</p>}
-              {error && <p role="alert">{error}</p>}
+              {error && (
+                <p role="alert">
+                  {error === "noRoom" ? t(error) : errorMessage(error)}
+                </p>
+              )}
               <div className="timeline-fields">
                 <button
                   aria-label={t("saveEdit")}
@@ -1458,7 +1477,7 @@ export default function ProjectTimeline({
                       setSelection({ scene: 0, effect: null });
                       setTargeting(false);
                       seek(0);
-                      setError("");
+                      setError(undefined);
                     }}
                   >
                     {t("reset")}

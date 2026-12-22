@@ -1,10 +1,18 @@
 import * as audio from "./audio.ts";
+import * as catalog from "./catalog.ts";
 import * as common from "./common.ts";
+import * as content from "./content.ts";
+import * as editor from "./editor.ts";
 import * as errors from "./errors.ts";
 import * as timeline from "./timeline.ts";
+import * as validation from "./validation.ts";
 import * as versions from "./versions.ts";
 export const resources = {
   en: {
+    validation: validation.en,
+    content: content.en,
+    editor: editor.en,
+    catalog: catalog.en,
     timeline: timeline.en,
     versions: versions.en,
     common: common.en,
@@ -12,6 +20,10 @@ export const resources = {
     audio: audio.en,
   },
   ru: {
+    validation: validation.ru,
+    content: content.ru,
+    editor: editor.ru,
+    catalog: catalog.ru,
     timeline: timeline.ru,
     versions: versions.ru,
     common: common.ru,

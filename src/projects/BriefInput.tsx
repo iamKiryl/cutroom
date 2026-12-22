@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import {
   effectCommand,
   insertEffect,
@@ -20,6 +21,7 @@ export default function BriefInput({
   change: (value: string) => void;
   disabled: boolean;
 }) {
+  const { t, i18n } = useTranslation("editor");
   const id = useId();
   const menu = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -29,7 +31,7 @@ export default function BriefInput({
   const [limit, setLimit] = useState(false);
   const command =
     caret === null || disabled ? null : effectCommand(value, caret);
-  const matches = command ? matchingEffects(command.query) : [];
+  const matches = command ? matchingEffects(command.query, i18n.language) : [];
   const active = Math.min(highlighted, matches.length - 1);
 
   useLayoutEffect(() => {
@@ -129,7 +131,7 @@ export default function BriefInput({
 
   return (
     <div className="brief-composer">
-      <label htmlFor={id}>Бриф</label>
+      <label htmlFor={id}>{t("brief")}</label>
       <textarea
         id={id}
         ref={input}
@@ -157,12 +159,12 @@ export default function BriefInput({
         onBlur={() => setCaret(null)}
       />
       <p id={`${id}-hint`} className="muted">
-        Введите /, чтобы выбрать эффект.
+        {t("slash")}
       </p>
       {command && (
         <div ref={menu} className="slash-effects" id={`${id}-effects`}>
           {matches.length ? (
-            <ul aria-label="Доступные эффекты">
+            <ul aria-label={t("available")}>
               {matches.map(({ kind, label, example }, index) => (
                 <li key={kind}>
                   <button
@@ -180,13 +182,9 @@ export default function BriefInput({
               ))}
             </ul>
           ) : (
-            <p role="status">Эффекты не найдены.</p>
+            <p role="status">{t("empty")}</p>
           )}
-          {limit && (
-            <p role="status">
-              Сократите бриф, чтобы добавить название эффекта.
-            </p>
-          )}
+          {limit && <p role="status">{t("shorten")}</p>}
         </div>
       )}
     </div>

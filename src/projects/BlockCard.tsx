@@ -1,5 +1,7 @@
 import { Player, type PlayerRef } from "@remotion/player";
 import { useMemo, useRef } from "react";
+import { useTranslation } from "react-i18next";
+import { displayLayer } from "../i18n/catalog";
 import { LayerStack } from "../video/LayerStack";
 import type { Layer } from "../video/layers";
 import { projectVideo } from "../video/project-plan";
@@ -11,6 +13,7 @@ export function BlockCard({
   layer: Layer;
   insert: () => void;
 }) {
+  const { i18n } = useTranslation();
   const ref = useRef<PlayerRef>(null);
   const inputProps = useMemo(() => {
     const width =
@@ -63,7 +66,7 @@ export function BlockCard({
           style={{ width: "100%" }}
         />
       </span>
-      <span>{layer.name}</span>
+      <span>{displayLayer(layer, i18n.language)}</span>
     </button>
   );
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LibraryError } from "../i18n/editor.ts";
 import { type Layer, layerIssue, layerSchema } from "../video/layers.ts";
 
 const partSchema = z.strictObject({
@@ -36,8 +37,7 @@ export function instantiate(
   fields: FormData,
   used: number,
 ): Layer[] {
-  if (used + component.parts.length > 30)
-    throw new Error("В сцене не хватит места. Максимум 30 слоёв.");
+  if (used + component.parts.length > 30) throw new LibraryError("full");
   const group = crypto.randomUUID();
   return component.parts.map(({ layer, text, color }) => {
     const next = structuredClone(layer);
@@ -62,7 +62,7 @@ const fileSchema = z.strictObject({
 });
 function checkSize(raw: string) {
   if (new TextEncoder().encode(raw).length > componentLimit)
-    throw new Error("Максимальный размер компонента — 512 КБ.");
+    throw new LibraryError("fileLimit");
 }
 export function exportComponent(component: ComponentPreset) {
   const raw = JSON.stringify(
@@ -77,13 +77,10 @@ export function importComponent(raw: string) {
   try {
     value = JSON.parse(raw);
   } catch {
-    throw new Error("Не удалось прочитать JSON.");
+    throw new LibraryError("invalidJson");
   }
   const file = fileSchema.safeParse(value);
-  if (!file.success)
-    throw new Error(
-      "Нужен файл компонента Cutroom версии 1 без внешних изображений.",
-    );
+  if (!file.success) throw new LibraryError("badComponent");
   return { ...file.data.component, id: crypto.randomUUID() };
 }
 export function downloadComponent(item: ComponentPreset) {

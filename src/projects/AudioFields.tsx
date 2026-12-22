@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { displayLayer } from "../i18n/catalog";
 import { type BeatTrack, defaultBeat, maxBeatSeconds } from "../video/beat";
 import { type Layer, layerSchema } from "../video/layers";
 import { projectVideo } from "../video/project-plan";
@@ -16,7 +17,7 @@ export function AudioFields({
   changeRhythm: (rhythm: Layer["rhythm"]) => void;
   frames: number;
 }) {
-  const { t } = useTranslation("audio");
+  const { t, i18n } = useTranslation("audio");
   return (
     <details className="audio-fields">
       <summary>
@@ -86,7 +87,7 @@ export function AudioFields({
           {audio.sync &&
             (selected && !selected.locked ? (
               <label>
-                {t("layer", { name: selected.name })}
+                {t("layer", { name: displayLayer(selected, i18n.language) })}
                 <select
                   aria-label={t("motion")}
                   value={selected.rhythm ?? "none"}

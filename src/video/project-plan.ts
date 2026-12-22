@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { defaultValidation, type Validation } from "../i18n/validation.ts";
 import { maxBeatSeconds } from "./beat.ts";
 import { keepInFrame, layerIssue } from "./layers.ts";
 import type { editablePlanSchema, videoPlanSchema } from "./project-schema.ts";
@@ -90,49 +91,53 @@ export function planIssue(
   plan: EditablePlan,
   materialIds: readonly string[],
   generated = false,
+  translate: Validation = defaultValidation,
 ) {
   const used = new Set(planMaterials(plan));
   const ids = new Set<string>();
   if (plan.scenes.length < 1 || plan.scenes.length > 10)
-    return "Добавьте от одной до десяти сцен.";
+    return translate("scenes");
   for (const scene of plan.scenes) {
-    if (scene.id && ids.has(scene.id))
-      return "ID сцен должны быть уникальными.";
+    if (scene.id && ids.has(scene.id)) return translate("unique");
     if (scene.id) ids.add(scene.id);
     if (scene.materialId === null) {
-      if (materialIds.length)
-        return "Графические сцены доступны в ролике без материалов.";
+      if (materialIds.length) return translate("graphics");
       if (
         !scene.id ||
         !scene.graphic ||
         (scene.graphic.template !== "blank" && !scene.graphic.title.trim())
       )
-        return "Укажите заголовок графической сцены.";
-      const issue = layerIssue(scene.graphic.layers ?? []);
+        return translate("title");
+      const issue = layerIssue(scene.graphic.layers ?? [], translate);
       if (issue) return issue;
-    } else if (scene.graphic) return "У сцены может быть только один источник.";
+    } else if (scene.graphic) return translate("source");
   }
   if (
     used.size !== materialIds.length ||
     materialIds.some((id) => !used.has(id))
   )
-    return "В плане должны использоваться оба выбранных изображения.";
+    return translate("both");
   const duration = planDuration(plan);
   if (plan.audio && duration > projectVideo.fps * maxBeatSeconds)
-    return "Аудиодорожка доступна для роликов до 5 минут.";
+    return translate("duration");
   if (
     !Number.isSafeInteger(duration) ||
     (generated && duration !== projectVideo.durationInFrames)
   )
-    return "Неверная общая длительность ролика.";
+    return translate("total");
   for (const [index, scene] of plan.scenes.entries()) {
     if (
       !Number.isSafeInteger(scene.durationInFrames) ||
       scene.durationInFrames < 1
     )
-      return `Укажите длительность сцены ${index + 1}.`;
+      return translate("sceneLength", { number: index + 1 });
     for (const action of scene.actions) {
-      const issue = actionIssue(action, scene.durationInFrames, index);
+      const issue = actionIssue(
+        action,
+        scene.durationInFrames,
+        index,
+        translate,
+      );
       if (issue) return issue;
     }
   }
@@ -143,19 +148,20 @@ export function actionIssue(
   action: Action,
   durationInFrames: number,
   index = 0,
+  translate: Validation = defaultValidation,
 ) {
   if (!action.enabled) return null;
   if (
     action.endFrame <= action.startFrame ||
     action.endFrame > durationInFrames
   )
-    return `Поправьте время эффекта в сцене ${index + 1} или отключите его.`;
+    return translate("effectTime", { number: index + 1 });
   const { area, kind, text, count, path } = action;
   if (kind === "move_cursor") {
     if (!path || path.length < 2 || action.endFrame - action.startFrame < 2)
-      return `Укажите минимум две точки и два кадра для маршрута в сцене ${index + 1}.`;
+      return translate("path", { number: index + 1 });
     if (path.every(({ x, y }) => x === path[0].x && y === path[0].y))
-      return `Укажите разные точки маршрута в сцене ${index + 1}.`;
+      return translate("different", { number: index + 1 });
     return null;
   }
   if (
@@ -165,13 +171,13 @@ export function actionIssue(
       area.x + area.width > 1 + Number.EPSILON ||
       area.y + area.height > 1 + Number.EPSILON)
   )
-    return `Цель эффекта выходит за границы кадра в сцене ${index + 1}.`;
+    return translate("target", { number: index + 1 });
   if (
     (kind !== "fade_in" && kind !== "zoom" && !area) ||
     (kind === "type_text" && !text) ||
     (kind === "reveal" && count === null)
   )
-    return `Не заполнены параметры эффекта в сцене ${index + 1}.`;
+    return translate("effect", { number: index + 1 });
   return null;
 }
 

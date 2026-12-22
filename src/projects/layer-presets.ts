@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LibraryError } from "../i18n/editor.ts";
 import { offsetKeys } from "../video/keyframes.ts";
 import { type Layer, layerIssue, layerSchema } from "../video/layers.ts";
 
@@ -42,7 +43,7 @@ const blockFile = z.strictObject({
   layer: layerSchema,
 });
 export function exportBlock(layer: Layer) {
-  if (!canSavePreset(layer)) throw new Error("Сохраните корректный блок.");
+  if (!canSavePreset(layer)) throw new LibraryError("invalidBlock");
   return JSON.stringify(
     { format: "cutroom.block", version: 1, layer: copyPreset(layer) },
     null,
@@ -51,12 +52,12 @@ export function exportBlock(layer: Layer) {
 }
 export function importBlock(text: string) {
   if (new TextEncoder().encode(text).length > blockFileLimit)
-    throw new Error("Максимальный размер блока — 64 КБ.");
+    throw new LibraryError("presetLimit");
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch {
-    throw new Error("Не удалось прочитать JSON.");
+    throw new LibraryError("invalidJson");
   }
   const file = blockFile.safeParse(raw);
   if (
@@ -64,9 +65,7 @@ export function importBlock(text: string) {
     !file.data.layer.name.trim() ||
     !canSavePreset(file.data.layer)
   )
-    throw new Error(
-      "Выберите заготовку Cutroom версии 1 без внешних материалов.",
-    );
+    throw new LibraryError("badPreset");
   return copyPreset(file.data.layer);
 }
 export function downloadBlock(layer: Layer) {

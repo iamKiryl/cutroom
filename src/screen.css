@@ -710,34 +710,6 @@ select {
   }
 }
 
-.language-picker {
-  position: relative;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-  padding: 7px 5px;
-  border-radius: 6px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.language-picker:focus-within {
-  outline: 2px solid var(--accent);
-}
-.language-picker:hover {
-  color: var(--text);
-  background: var(--control);
-}
-.language-picker select {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  width: 100%;
-  height: 100%;
-  cursor: pointer;
-}
 .site-header .language-picker {
   margin-left: auto;
 }
