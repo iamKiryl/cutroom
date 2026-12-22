@@ -1,5 +1,7 @@
 import { type FormEvent, useCallback, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { useTranslation } from "react-i18next";
+import { LanguagePicker } from "./i18n/LanguagePicker";
 import { api, errorMessage, json, useResource } from "./projects/api";
 import { Gallery } from "./projects/Gallery";
 import { Link, navigate, Skeleton, useRoute } from "./projects/navigation";
@@ -11,6 +13,7 @@ import "./studio.css";
 type LoginIntent = "mine" | "create" | "stay";
 
 function App() {
+  const { t } = useTranslation("common");
   const route = useRoute();
   const [galleryCache] = useState(() => new Map<string, ProjectCard[]>());
   const load = useCallback(
@@ -20,7 +23,7 @@ function App() {
   );
   const { data, error, retry } = useResource(load);
   const [intent, setIntent] = useState<LoginIntent | null>(null);
-  const [failure, setFailure] = useState("");
+  const [failure, setFailure] = useState<Error>();
   const [pending, setPending] = useState(false);
   const id = /^\/projects\/([\w-]+)\/?$/.exec(location.pathname)?.[1];
 
@@ -28,7 +31,7 @@ function App() {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     setPending(true);
-    setFailure("");
+    setFailure(undefined);
     try {
       await api(
         "/session",
@@ -44,7 +47,7 @@ function App() {
       galleryCache.clear();
       retry();
     } catch (error) {
-      setFailure(errorMessage(error));
+      setFailure(error instanceof Error ? error : new Error());
       setPending(false);
     }
   }
@@ -56,7 +59,7 @@ function App() {
       navigate("/", true);
       retry();
     } catch (error) {
-      setFailure(errorMessage(error));
+      setFailure(error instanceof Error ? error : new Error());
     }
   }
 
@@ -66,25 +69,26 @@ function App() {
         <Link className="brand" href="/">
           Cutroom
         </Link>
+        <LanguagePicker />
         {data &&
           (data.viewer ? (
             <div className="account">
               <span>{data.viewer.name}</span>
               <button type="button" onClick={logout}>
-                Выйти
+                {t("signOut")}
               </button>
             </div>
           ) : (
             <button type="button" onClick={() => setIntent("stay")}>
-              Войти
+              {t("signIn")}
             </button>
           ))}
       </header>
       {error && (
         <p className="shell" role="alert">
-          {error}{" "}
+          {errorMessage(error)}{" "}
           <button type="button" onClick={retry}>
-            Повторить
+            {t("retry")}
           </button>
         </p>
       )}
@@ -96,9 +100,9 @@ function App() {
       {intent ? (
         <main className="shell">
           <form className="panel login" onSubmit={login}>
-            <h1>Вход в Cutroom</h1>
+            <h1>{t("login")}</h1>
             <label>
-              Email
+              {t("email")}
               <input
                 name="email"
                 type="email"
@@ -107,7 +111,7 @@ function App() {
               />
             </label>
             <label>
-              Пароль
+              {t("password")}
               <input
                 name="password"
                 type="password"
@@ -117,27 +121,27 @@ function App() {
             </label>
             <div className="account">
               <button className="primary" type="submit" disabled={pending}>
-                Войти
+                {t("signIn")}
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setIntent(null);
-                  setFailure("");
+                  setFailure(undefined);
                 }}
                 disabled={pending}
               >
-                Отмена
+                {t("cancel")}
               </button>
             </div>
-            {failure && <p role="alert">{failure}</p>}
+            {failure && <p role="alert">{errorMessage(failure)}</p>}
           </form>
         </main>
       ) : (
         <>
           {failure && (
             <p className="shell" role="alert">
-              {failure}
+              {errorMessage(failure)}
             </p>
           )}
           {data &&

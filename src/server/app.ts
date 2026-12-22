@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import express, { type ErrorRequestHandler, type Request } from "express";
 import multer from "multer";
 import sharp from "sharp";
+import type { ErrorCode } from "../i18n/resources.ts";
 import type {
   Material,
   ProjectCard,
@@ -32,15 +33,17 @@ import {
 
 class HttpError extends Error {
   readonly status: number;
+  readonly code?: ErrorCode;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: ErrorCode) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
-const missing = () => new HttpError(404, "Проект не найден.");
+const missing = () => new HttpError(404, "Проект не найден.", "missingProject");
 const forbidden = () =>
-  new HttpError(403, "У вас нет доступа к редактированию.");
+  new HttpError(403, "У вас нет доступа к редактированию.", "noAccess");
 const upload = multer({
   storage: multer.memoryStorage(),
   defParamCharset: "utf8",
@@ -50,7 +53,11 @@ const upload = multer({
 function readTitle(body: unknown) {
   const title = (body as { title?: unknown } | null)?.title;
   if (typeof title !== "string" || !title.trim() || title.trim().length > 100) {
-    throw new HttpError(400, "Введите название от 1 до 100 символов.");
+    throw new HttpError(
+      400,
+      "Введите название от 1 до 100 символов.",
+      "titleLength",
+    );
   }
   return title.trim();
 }
@@ -119,7 +126,8 @@ export function createApp(
 
   function requireViewer(req: Request) {
     const viewer = getViewer(db, req);
-    if (!viewer) throw new HttpError(401, "Войдите в Cutroom.");
+    if (!viewer)
+      throw new HttpError(401, "Войдите в Cutroom.", "loginRequired");
     return viewer;
   }
 
@@ -153,7 +161,8 @@ export function createApp(
         ? req.body.email.trim().toLowerCase()
         : "";
     const password = req.body?.password;
-    const invalid = () => new HttpError(401, "Неверный email или пароль.");
+    const invalid = () =>
+      new HttpError(401, "Неверный email или пароль.", "credentials");
     if (
       email.length > 254 ||
       !emailPattern.test(email) ||
@@ -162,7 +171,11 @@ export function createApp(
     )
       throw invalid();
     if (!allowLogin(db, req.ip ?? "unknown", email))
-      throw new HttpError(429, "Повторите попытку через 15 минут.");
+      throw new HttpError(
+        429,
+        "Повторите попытку через 15 минут.",
+        "rateLimit",
+      );
     const id = authenticate(db, email, password);
     if (!id) throw invalid();
     endSession(db, req);
@@ -357,7 +370,11 @@ export function createApp(
   app.delete("/api/workspace/:id", (req, res) => {
     const { id, preview } = requireEditor(req, req.params.id);
     if (preview === "audio-player")
-      throw new HttpError(409, "Опубликованное демо защищено от удаления.");
+      throw new HttpError(
+        409,
+        "Опубликованное демо защищено от удаления.",
+        "protectedDemo",
+      );
     const jobs = writeTransaction(db, () => {
       expireAttempts(db, id);
       if (
@@ -413,7 +430,7 @@ export function createApp(
   const handleError: ErrorRequestHandler = (error, _req, res, next) => {
     if (res.headersSent) return next(error);
     if (error instanceof HttpError) {
-      res.status(error.status).json({ error: error.message });
+      res.status(error.status).json({ error: error.message, code: error.code });
     } else if (error instanceof multer.MulterError) {
       res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({
         error: "Загрузите до двух изображений за раз, до 10 МБ каждое.",

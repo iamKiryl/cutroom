@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { type FrameFormat, frameDimensions } from "../video/project-plan";
 import { frameFormat } from "../video/project-schema";
 
@@ -8,11 +9,12 @@ export function FrameFormatField({
   value: FrameFormat;
   change: (format: FrameFormat) => void;
 }) {
+  const { t } = useTranslation("timeline");
   return (
     <label>
-      Формат кадра
+      {t("format")}
       <select
-        aria-label="Формат кадра"
+        aria-label={t("format")}
         value={value}
         onChange={(event) =>
           change(frameFormat.parse(event.currentTarget.value))

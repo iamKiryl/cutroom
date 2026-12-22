@@ -1,13 +1,7 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { api, errorMessage, json } from "./api";
 import type { VideoVersion, Workspace } from "./types";
-
-const sourceLabel = {
-  generated: "Генерация",
-  edit: "Ручной монтаж",
-  revision: "Правка через чат",
-  restored: "Восстановление",
-};
 
 export function ProjectVersions({
   project,
@@ -22,6 +16,7 @@ export function ProjectVersions({
   refresh: () => Promise<void>;
   dirty: boolean;
 }) {
+  const { t } = useTranslation("versions");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const root = `/workspace/${project.id}/versions/${version.id}`;
@@ -47,9 +42,9 @@ export function ProjectVersions({
 
   return (
     <section className="panel workspace version-panel">
-      <h2>Версии</h2>
+      <h2>{t("versions")}</h2>
       <label>
-        Версия монтажа
+        {t("version")}
         <select
           value={version.id}
           disabled={busy || dirty}
@@ -61,18 +56,14 @@ export function ProjectVersions({
         >
           {project.versions.map((item, index) => (
             <option key={item.id} value={item.id}>
-              {project.versions.length - index}. {sourceLabel[item.source]}
-              {index === 0 ? " · текущая" : ""}
-              {item.id === project.publishedVersionId ? " · опубликована" : ""}
+              {project.versions.length - index}. {t(item.source)}
+              {index === 0 ? t("current") : ""}
+              {item.id === project.publishedVersionId ? t("published") : ""}
             </option>
           ))}
         </select>
       </label>
-      {dirty && (
-        <p className="muted">
-          Сохраните или сбросьте монтаж перед переключением версии.
-        </p>
-      )}
+      {dirty && <p className="muted">{t("dirty")}</p>}
       <div className="timeline-fields">
         {historical && (
           <button
@@ -80,24 +71,24 @@ export function ProjectVersions({
             disabled={busy || dirty}
             onClick={() => void act("restore")}
           >
-            Сделать основой новой версии
+            {t("restore")}
           </button>
         )}
-        {status === "pending" && <p role="status">Экспортируется MP4…</p>}
-        {status === "failed" && <p role="alert">Экспорт завершился ошибкой.</p>}
+        {status === "pending" && <p role="status">{t("exporting")}</p>}
+        {status === "failed" && <p role="alert">{t("failed")}</p>}
         {status !== "ready" && status !== "pending" && (
           <button
             type="button"
             disabled={busy || dirty}
             onClick={() => void act("export")}
           >
-            {status === "failed" ? "Повторить экспорт" : "Экспортировать MP4"}
+            {status === "failed" ? t("retry") : t("export")}
           </button>
         )}
         {status === "ready" && (
           <>
             <a className="button" href={`/api${root}/video.mp4`} download>
-              Скачать MP4
+              {t("download")}
             </a>
             {!isPublished && (
               <button
@@ -106,12 +97,12 @@ export function ProjectVersions({
                 disabled={busy || dirty}
                 onClick={() => void act("publish")}
               >
-                Опубликовать версию
+                {t("publish")}
               </button>
             )}
           </>
         )}
-        {isPublished && <p role="status">Версия опубликована.</p>}
+        {isPublished && <p role="status">{t("live")}</p>}
       </div>
       {error && <p role="alert">{error}</p>}
     </section>

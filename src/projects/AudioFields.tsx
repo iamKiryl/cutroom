@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { type BeatTrack, defaultBeat, maxBeatSeconds } from "../video/beat";
 import { type Layer, layerSchema } from "../video/layers";
 import { projectVideo } from "../video/project-plan";
@@ -15,13 +16,15 @@ export function AudioFields({
   changeRhythm: (rhythm: Layer["rhythm"]) => void;
   frames: number;
 }) {
+  const { t } = useTranslation("audio");
   return (
     <details className="audio-fields">
       <summary>
-        ♫ Аудио{audio ? ` · ${audio.bpm} BPM · ${audio.volume}%` : ""}
+        ♫ {t("audio")}
+        {audio ? ` · ${audio.bpm} BPM · ${audio.volume}%` : ""}
       </summary>
       <label>
-        Дорожка
+        {t("track")}
         <select
           value={audio?.style ?? ""}
           onChange={(e) => {
@@ -31,20 +34,18 @@ export function AudioFields({
             else change(undefined);
           }}
         >
-          <option value="">Без музыки</option>
-          <option value="neon">Неон · бас и ударные</option>
-          <option value="drums">Ударные</option>
+          <option value="">{t("none")}</option>
+          <option value="neon">{t("neon")}</option>
+          <option value="drums">{t("drums")}</option>
         </select>
       </label>
       {audio && (
         <>
           {frames > maxBeatSeconds * projectVideo.fps && (
-            <small role="alert">
-              Сократите видео до 5 минут или отключите дорожку.
-            </small>
+            <small role="alert">{t("limit")}</small>
           )}
           <label>
-            Темп, BPM
+            {t("tempo")}
             <input
               type="number"
               key={audio.bpm}
@@ -63,7 +64,7 @@ export function AudioFields({
             />
           </label>
           <label>
-            Громкость · {audio.volume}%
+            {t("volume")} · {audio.volume}%
             <input
               type="range"
               min={0}
@@ -80,30 +81,27 @@ export function AudioFields({
               checked={audio.sync}
               onChange={(e) => change({ ...audio, sync: e.target.checked })}
             />
-            Движение в такт
+            {t("sync")}
           </label>
           {audio.sync &&
             (selected && !selected.locked ? (
               <label>
-                В такт · {selected.name}
+                {t("layer", { name: selected.name })}
                 <select
-                  aria-label="Движение слоя в такт"
+                  aria-label={t("motion")}
                   value={selected.rhythm ?? "none"}
                   onChange={(e) =>
                     changeRhythm(layerSchema.shape.rhythm.parse(e.target.value))
                   }
                 >
-                  <option value="none">Нет</option>
-                  <option value="bounce">Прыжки</option>
-                  <option value="glow">Свечение</option>
-                  <option value="shake">Дрожание</option>
+                  <option value="none">{t("off")}</option>
+                  <option value="bounce">{t("bounce")}</option>
+                  <option value="glow">{t("glow")}</option>
+                  <option value="shake">{t("shake")}</option>
                 </select>
               </label>
             ) : (
-              <small>
-                Выберите слой и задайте прыжки, свечение или дрожание. Эти
-                движения во всех сценах следуют общему темпу.
-              </small>
+              <small>{t("help")}</small>
             ))}
         </>
       )}

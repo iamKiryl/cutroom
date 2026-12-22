@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { beatFrames } from "../video/beat";
 import type { Layer } from "../video/layers";
 import ProjectPlayer, { type Target } from "../video/ProjectPlayer";
@@ -161,6 +162,7 @@ function Tracks({
     cancelled: boolean,
   ) => void;
 }) {
+  const { t } = useTranslation("timeline");
   const [zoom, setZoom] = useState(1);
   const scroll = useRef<HTMLDivElement>(null);
   const selectedScene = selection.scene;
@@ -215,13 +217,13 @@ function Tracks({
       <div className="timeline-toolbar">
         <button
           type="button"
-          aria-label={playing ? "Пауза" : "Воспроизвести"}
+          aria-label={playing ? t("pause") : t("play")}
           onClick={() => player.current?.toggle()}
         >
           {playing ? "Ⅱ" : "▶"}
         </button>
         <label className="timeline-scrub">
-          Шкала времени
+          {t("scrub")}
           <input
             type="range"
             min={0}
@@ -231,12 +233,12 @@ function Tracks({
           />
         </label>
         <span className="timeline-clock">
-          {currentTime} / {endTime} с
+          {currentTime} / {endTime} {t("seconds")}
         </span>
         <button
           type="button"
-          title="Масштаб шкалы"
-          aria-label="Масштаб шкалы"
+          title={t("zoomScale")}
+          aria-label={t("zoomScale")}
           onClick={() => setZoom(zoom === 4 ? 1 : zoom * 2)}
         >
           {zoom}×
@@ -250,7 +252,7 @@ function Tracks({
             minWidth: Math.max(260, scenes.length * 90 + 70),
           }}
         >
-          <strong>Сцены</strong>
+          <strong>{t("scenes")}</strong>
           <div className="timeline-track scenes-track">
             {scenes.map(({ scene, material, start }, index) => (
               <TimelineBlock
@@ -261,7 +263,11 @@ function Tracks({
                   selection.scene === index && selection.effect === null
                 }
                 key={scene.id ?? start}
-                label={`Сцена ${index + 1}, ${material?.name ?? (scene.graphic?.title || "Холст")}, ${seconds(scene.durationInFrames)} с`}
+                label={t("sceneLabel", {
+                  number: index + 1,
+                  name: material?.name ?? (scene.graphic?.title || t("canvas")),
+                  time: seconds(scene.durationInFrames),
+                })}
                 select={() => select({ scene: index, effect: null })}
                 drag={(...args) =>
                   drag({ scene: index, effect: null }, ...args)
@@ -296,9 +302,11 @@ function Tracks({
                     {material?.name ??
                       (scene.graphic?.title ||
                         scene.graphic?.layers?.[0]?.name ||
-                        "Холст")}
+                        t("canvas"))}
                   </b>
-                  <small>{seconds(scene.durationInFrames)} с</small>
+                  <small>
+                    {seconds(scene.durationInFrames)} {t("seconds")}
+                  </small>
                 </span>
               </TimelineBlock>
             ))}
@@ -313,7 +321,10 @@ function Tracks({
                       type="button"
                       disabled={disabled}
                       key={mark}
-                      aria-label={`Удар ${i + 1}, ${seconds(mark)} с`}
+                      aria-label={t("beat", {
+                        number: i + 1,
+                        time: seconds(mark),
+                      })}
                       style={{ left: `${(100 * mark) / total}%` }}
                       onClick={() => seek(mark)}
                     />
@@ -324,7 +335,7 @@ function Tracks({
           )}
           {laneCount > 0 && (
             <>
-              <strong>Эффекты</strong>
+              <strong>{t("effects")}</strong>
               <div
                 className="timeline-effects"
                 style={{ height: laneCount * 28 }}
@@ -354,7 +365,10 @@ function Tracks({
                           selection.scene === sceneIndex &&
                           selection.effect === effectIndex
                         }
-                        label={`${effectCatalog[effect.kind].label}, сцена ${sceneIndex + 1}`}
+                        label={t("effectLabel", {
+                          name: t(effect.kind),
+                          number: sceneIndex + 1,
+                        })}
                         select={() =>
                           select({ scene: sceneIndex, effect: effectIndex })
                         }
@@ -365,7 +379,7 @@ function Tracks({
                           )
                         }
                       >
-                        {effectCatalog[effect.kind].label}
+                        {t(effect.kind)}
                       </TimelineBlock>
                     );
                   }),
@@ -419,6 +433,7 @@ export default function ProjectTimeline({
   readOnly?: boolean;
   locked?: boolean;
 }) {
+  const { t } = useTranslation("timeline");
   const [committed, setPlan] = useState<EditablePlan>(() =>
     video
       ? openSavedPlan(video.plan)
@@ -786,7 +801,7 @@ export default function ProjectTimeline({
       current.actions.length >= 20 ||
       (kind === "move_cursor" && current.durationInFrames < 2)
     ) {
-      setError("В этой сцене не хватает места для эффекта.");
+      setError(t("noRoom"));
       return;
     }
     const minimum = kind === "move_cursor" ? 2 : 1;
@@ -892,16 +907,10 @@ export default function ProjectTimeline({
             type="button"
             disabled={busy}
             onClick={() => {
-              if (
-                !dirty ||
-                window.confirm(
-                  "Выйти из редактора и сбросить несохранённый монтаж?",
-                )
-              )
-                onBack();
+              if (!dirty || window.confirm(t("exit"))) onBack();
             }}
           >
-            Назад к проекту
+            {t("back")}
           </button>
         )}
         {total ? (
@@ -933,12 +942,12 @@ export default function ProjectTimeline({
           />
         ) : (
           <section className="panel">
-            <h2>Добавьте первую сцену</h2>
+            <h2>{t("first")}</h2>
           </section>
         )}
       </div>
       <div className="scene-editor" hidden={viewing}>
-        <section className="panel workspace" aria-label="Таймлайн">
+        <section className="panel workspace" aria-label={t("timeline")}>
           <div className="inspector-scroll" ref={inspector}>
             {!action && !catalog && (
               <fieldset disabled={busy}>
@@ -981,7 +990,7 @@ export default function ProjectTimeline({
             {catalog && scene && (
               <fieldset
                 className="timeline-fields"
-                aria-label="Каталог эффектов"
+                aria-label={t("catalog")}
                 disabled={busy}
               >
                 {(Object.keys(effectCatalog) as Action["kind"][]).map(
@@ -991,7 +1000,7 @@ export default function ProjectTimeline({
                       key={kind}
                       onClick={() => addEffect(kind)}
                     >
-                      {effectCatalog[kind].label}
+                      {t(kind)}
                     </button>
                   ),
                 )}
@@ -1000,8 +1009,8 @@ export default function ProjectTimeline({
             {scene && (!chosen || action) && (
               <fieldset className="timeline-inspector" disabled={busy}>
                 <legend>
-                  Сцена {selection.scene + 1}
-                  {action ? ` · ${effectCatalog[action.kind].label}` : ""}
+                  {t("scene")} {selection.scene + 1}
+                  {action ? ` · ${t(action.kind)}` : ""}
                 </legend>
                 {scene.graphic && !action && (
                   <>
@@ -1028,13 +1037,13 @@ export default function ProjectTimeline({
                         );
                       }}
                     >
-                      Удалить сцену
+                      {t("deleteScene")}
                     </button>
                   </>
                 )}
                 <div className="timeline-fields">
                   <FrameField
-                    label="Длительность сцены (с)"
+                    label={t("duration")}
                     frames={scene.durationInFrames}
                     min={1}
                     change={resizeScene}
@@ -1044,14 +1053,14 @@ export default function ProjectTimeline({
                     disabled={selection.scene === 0}
                     onClick={() => moveScene(-1)}
                   >
-                    Раньше
+                    {t("earlier")}
                   </button>
                   <button
                     type="button"
                     disabled={selection.scene === plan.scenes.length - 1}
                     onClick={() => moveScene(1)}
                   >
-                    Позже
+                    {t("later")}
                   </button>
                   <button
                     type="button"
@@ -1060,18 +1069,20 @@ export default function ProjectTimeline({
                       scene.durationInFrames < 2 || scene.actions.length >= 20
                     }
                   >
-                    Добавить ведение курсора
+                    {t("addPath")}
                   </button>
                 </div>
                 {action && (
                   <>
                     <p className="muted">
-                      Начало {seconds(action.startFrame)} с · длительность{" "}
-                      {seconds(action.endFrame - action.startFrame)} с
+                      {t("timing", {
+                        start: seconds(action.startFrame),
+                        duration: seconds(action.endFrame - action.startFrame),
+                      })}
                     </p>
                     {action.kind === "type_text" && (
                       <label>
-                        Текст эффекта
+                        {t("effectText")}
                         <input
                           key={`${selection.scene}-${actionIndex}`}
                           defaultValue={action.text ?? ""}
@@ -1111,7 +1122,7 @@ export default function ProjectTimeline({
                           focusScene(updated, selection.scene + 1);
                         }}
                       >
-                        Дублировать сцену
+                        {t("copyScene")}
                       </button>
                       <button
                         type="button"
@@ -1128,7 +1139,7 @@ export default function ProjectTimeline({
                           setTargeting(false);
                         }}
                       >
-                        Дублировать эффект
+                        {t("copyEffect")}
                       </button>
                       <button
                         type="button"
@@ -1146,12 +1157,12 @@ export default function ProjectTimeline({
                           setTargeting(false);
                         }}
                       >
-                        Удалить эффект
+                        {t("deleteEffect")}
                       </button>
                     </div>
                     <div className="timeline-fields">
                       <FrameField
-                        label="Начало эффекта (с)"
+                        label={t("effectStart")}
                         frames={action.startFrame}
                         min={0}
                         max={
@@ -1168,7 +1179,7 @@ export default function ProjectTimeline({
                         }
                       />
                       <FrameField
-                        label="Конец эффекта (с)"
+                        label={t("effectEnd")}
                         frames={action.endFrame}
                         min={
                           action.enabled
@@ -1193,11 +1204,11 @@ export default function ProjectTimeline({
                             })
                           }
                         />{" "}
-                        Эффект включён
+                        {t("enabled")}
                       </label>
                       {isRoute && (
                         <label>
-                          Цвет курсора и линии
+                          {t("cursorColor")}
                           <input
                             type="color"
                             value={action.cursorColor ?? defaultCursorColor}
@@ -1221,7 +1232,7 @@ export default function ProjectTimeline({
                             }
                           }}
                         >
-                          {targeting ? "Готово" : "Изменить маршрут"}
+                          {targeting ? t("done") : t("editPath")}
                         </button>
                       )}
                       {action.kind !== "fade_in" && !isRoute && (
@@ -1236,19 +1247,20 @@ export default function ProjectTimeline({
                           }}
                         >
                           {targeting
-                            ? "Отменить выбор цели"
+                            ? t("cancelTarget")
                             : action.kind === "click"
-                              ? "Указать точку клика"
-                              : "Указать область на кадре"}
+                              ? t("pickPoint")
+                              : t("pickArea")}
                         </button>
                       )}
                     </div>
                     {targeting && isRoute && (
                       <>
                         <p role="status">
-                          Нажмите на кадр, чтобы добавить точку. Существующие
-                          точки можно перетащить. Точки: {path.length} из{" "}
-                          {cursorPointLimit}.
+                          {t("points", {
+                            used: path.length,
+                            limit: cursorPointLimit,
+                          })}
                         </p>
                         <div className="timeline-fields">
                           <button
@@ -1258,28 +1270,26 @@ export default function ProjectTimeline({
                               updateEffect({ path: path.slice(0, -1) })
                             }
                           >
-                            Убрать последнюю точку
+                            {t("removePoint")}
                           </button>
                           <button
                             type="button"
                             disabled={!path.length}
                             onClick={() => updateEffect({ path: [] })}
                           >
-                            Очистить маршрут
+                            {t("clearPath")}
                           </button>
                         </div>
                       </>
                     )}
                     {targeting === "sample" && (
-                      <p role="status">
-                        Выберите цвет на изображении. Esc отменяет выбор.
-                      </p>
+                      <p role="status">{t("pickColor")}</p>
                     )}
                     {targeting === true && !isRoute && (
                       <p role="status">
                         {action.kind === "click"
-                          ? "Нажмите в нужном месте изображения."
-                          : "Выделите прямоугольник на изображении."}
+                          ? t("clickImage")
+                          : t("selectRect")}
                       </p>
                     )}
                   </>
@@ -1293,7 +1303,7 @@ export default function ProjectTimeline({
               />
               {!materialsInPlan.length && (
                 <label>
-                  Шаблон новой сцены
+                  {t("template")}
                   <select
                     value={template}
                     onChange={(event) =>
@@ -1304,10 +1314,10 @@ export default function ProjectTimeline({
                       )
                     }
                   >
-                    <option value="blank">Пустая сцена</option>
-                    <option value="title">Заголовок</option>
-                    <option value="statement">Тезис</option>
-                    <option value="cta">Призыв</option>
+                    <option value="blank">{t("blank")}</option>
+                    <option value="title">{t("title")}</option>
+                    <option value="statement">{t("statement")}</option>
+                    <option value="cta">{t("cta")}</option>
                   </select>
                 </label>
               )}
@@ -1336,8 +1346,8 @@ export default function ProjectTimeline({
               <div className="timeline-fields transport">
                 {!materialsInPlan.length && (
                   <button
-                    aria-label="Добавить сцену"
-                    title="Добавить сцену"
+                    aria-label={t("addScene")}
+                    title={t("addScene")}
                     type="button"
                     disabled={busy || plan.scenes.length >= 10}
                     onClick={() => {
@@ -1352,13 +1362,13 @@ export default function ProjectTimeline({
                       focusScene(updated, plan.scenes.length);
                     }}
                   >
-                    <span aria-hidden="true">＋ Сцена</span>
+                    <span aria-hidden="true">＋ {t("scene")}</span>
                   </button>
                 )}
 
                 <button
-                  aria-label="Добавить эффект"
-                  title="Добавить эффект"
+                  aria-label={t("addEffect")}
+                  title={t("addEffect")}
                   type="button"
                   disabled={busy || !scene}
                   aria-expanded={catalog}
@@ -1369,12 +1379,12 @@ export default function ProjectTimeline({
                     setCatalog(!catalog);
                   }}
                 >
-                  <span aria-hidden="true">＋ Эффект</span>
+                  <span aria-hidden="true">＋ {t("effect")}</span>
                 </button>
                 <button
                   className="mini-action"
-                  aria-label="Кадр назад"
-                  title="Кадр назад"
+                  aria-label={t("previous")}
+                  title={t("previous")}
                   type="button"
                   onClick={() =>
                     seek((player.current?.getCurrentFrame() ?? 0) - 1)
@@ -1384,8 +1394,8 @@ export default function ProjectTimeline({
                 </button>
                 <button
                   className="mini-action"
-                  aria-label="Кадр вперёд"
-                  title="Кадр вперёд"
+                  aria-label={t("next")}
+                  title={t("next")}
                   type="button"
                   onClick={() =>
                     seek((player.current?.getCurrentFrame() ?? 0) + 1)
@@ -1395,8 +1405,8 @@ export default function ProjectTimeline({
                 </button>
                 <button
                   className="mini-action"
-                  aria-label="Отменить"
-                  title="Отменить"
+                  aria-label={t("undo")}
+                  title={t("undo")}
                   type="button"
                   disabled={busy || !history.current.undo.length}
                   onClick={() => goHistory("undo")}
@@ -1405,8 +1415,8 @@ export default function ProjectTimeline({
                 </button>
                 <button
                   className="mini-action"
-                  aria-label="Повторить"
-                  title="Повторить"
+                  aria-label={t("redo")}
+                  title={t("redo")}
                   type="button"
                   disabled={busy || !history.current.redo.length}
                   onClick={() => goHistory("redo")}
@@ -1419,24 +1429,24 @@ export default function ProjectTimeline({
                     checked={snap}
                     onChange={(e) => setSnap(e.currentTarget.checked)}
                   />
-                  Привязка
+                  {t("snap")}
                 </label>
               </div>
               <span role="status" className="muted">
-                {dirty ? "Есть изменения" : video ? "Сохранено" : "Черновик"}
+                {dirty ? t("dirty") : video ? t("saved") : t("draft")}
               </span>
               {scene && issue && <p role="alert">{issue}</p>}
               {error && <p role="alert">{error}</p>}
               <div className="timeline-fields">
                 <button
-                  aria-label="Сохранить монтаж"
-                  title="Сохранить монтаж"
+                  aria-label={t("saveEdit")}
+                  title={t("saveEdit")}
                   className="primary"
                   type="button"
                   disabled={!dirty || !!issue || busy}
                   onClick={save}
                 >
-                  <span aria-hidden="true">Сохранить</span>
+                  <span aria-hidden="true">{t("save")}</span>
                 </button>
                 {dirty && (
                   <button
@@ -1451,7 +1461,7 @@ export default function ProjectTimeline({
                       setError("");
                     }}
                   >
-                    Сбросить правки
+                    {t("reset")}
                   </button>
                 )}
               </div>
@@ -1470,13 +1480,14 @@ function GraphicFields({
   graphic: NonNullable<Scene["graphic"]>;
   update: (graphic: NonNullable<Scene["graphic"]>) => void;
 }) {
+  const { t } = useTranslation("timeline");
   return (
     <div className="timeline-fields">
       {graphic.template !== "blank" && (
         <>
           {" "}
           <label>
-            Заголовок
+            {t("title")}
             <input
               maxLength={120}
               value={graphic.title}
@@ -1486,7 +1497,7 @@ function GraphicFields({
             />
           </label>
           <label>
-            Дополнительный текст
+            {t("subtitle")}
             <textarea
               maxLength={220}
               value={graphic.subtitle}
@@ -1498,7 +1509,7 @@ function GraphicFields({
         </>
       )}
       <label>
-        Фон
+        {t("background")}
         <input
           type="color"
           value={graphic.background}
@@ -1509,7 +1520,7 @@ function GraphicFields({
       </label>
       {graphic.template !== "blank" && (
         <label>
-          Размещение
+          {t("placement")}
           <select
             value={graphic.placement}
             onChange={(event) =>
@@ -1521,9 +1532,9 @@ function GraphicFields({
               })
             }
           >
-            <option value="start">Сверху</option>
-            <option value="center">По центру</option>
-            <option value="end">Снизу</option>
+            <option value="start">{t("top")}</option>
+            <option value="center">{t("center")}</option>
+            <option value="end">{t("bottom")}</option>
           </select>
         </label>
       )}

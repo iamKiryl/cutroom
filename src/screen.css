@@ -709,3 +709,58 @@ select {
     animation-duration: 0s;
   }
 }
+
+.language-picker {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 5px;
+  border-radius: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.language-picker:focus-within {
+  outline: 2px solid var(--accent);
+}
+.language-picker:hover {
+  color: var(--text);
+  background: var(--control);
+}
+.language-picker select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.site-header .language-picker {
+  margin-left: auto;
+}
+.site-header .account {
+  min-width: 0;
+}
+.site-header .account span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.site-header button {
+  flex: none;
+}
+@media (max-width: 500px) {
+  .site-header {
+    padding-inline: 14px;
+    gap: 6px;
+  }
+  .site-header .account {
+    gap: 4px;
+  }
+  .site-header .account span {
+    display: none;
+  }
+}
