@@ -1,4 +1,5 @@
-import { effectCatalog } from "../video/project-effects.ts";
+import { resources } from "../i18n/resources.ts";
+import { effectKinds } from "../video/project-effects.ts";
 
 export function effectCommand(value: string, caret: number) {
   const prefix = /(?:^|\s)\/([\p{L}\p{N}_-]*)$/u.exec(value.slice(0, caret));
@@ -13,17 +14,20 @@ export function effectCommand(value: string, caret: number) {
 
 const normalize = (value: string) =>
   value.toLocaleLowerCase("ru").replaceAll("ё", "е");
-const commands = Object.entries(effectCatalog).map(([kind, effect]) => ({
-  kind,
-  ...effect,
-}));
-
-export function matchingEffects(query: string) {
+export function matchingEffects(query: string, language = "ru") {
   const search = normalize(query);
-  return commands.filter(
-    ({ label, kind }) =>
-      normalize(label).includes(search) || kind.includes(search),
-  );
+  const locale = language === "en" ? resources.en : resources.ru;
+  return effectKinds
+    .filter((kind) =>
+      [kind, resources.ru.timeline[kind], resources.en.timeline[kind]].some(
+        (name) => normalize(name).includes(search),
+      ),
+    )
+    .map((kind) => ({
+      kind,
+      label: locale.timeline[kind],
+      example: locale.catalog.examples[kind],
+    }));
 }
 
 export function insertEffect(

@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { isEmoji } from "../video/keyframes";
 import { expressions, type Layer, layerSchema } from "../video/layers";
 
@@ -13,6 +14,8 @@ export function EmojiFields({
   layer: Layer;
   patch: (p: Partial<Layer>) => void;
 }) {
+  const { t: catalog } = useTranslation("catalog");
+  const { t } = useTranslation("editor");
   const picker = useRef<HTMLDetailsElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [invalid, setInvalid] = useState(false);
@@ -28,7 +31,7 @@ export function EmojiFields({
   return (
     <>
       <label>
-        Выражение
+        {t("expression")}
         <select
           value={layer.emoji ? "emoji" : (layer.expression ?? "smile")}
           onChange={(e) => {
@@ -46,22 +49,24 @@ export function EmojiFields({
               });
           }}
         >
-          {Object.entries(expressions).map(([v, name]) => (
+          {Object.entries(expressions).map(([v]) => (
             <option key={v} value={v}>
-              {name}
+              {catalog(`expressions.${v as keyof typeof expressions}`)}
             </option>
           ))}
-          <option value="emoji">Эмодзи с клавиатуры</option>
+          <option value="emoji">{t("keyboard")}</option>
         </select>
       </label>
       <details ref={picker} className="emoji-choices">
-        <summary>{layer.emoji ?? "☺"}　Выбрать эмодзи</summary>
+        <summary>
+          {layer.emoji ?? "☺"} {t("pickEmoji")}
+        </summary>
         <label>
-          Эмодзи с клавиатуры
+          {t("keyboard")}
           <input
             ref={input}
-            aria-label="Свой эмодзи"
-            placeholder="Вставьте один эмодзи"
+            aria-label={t("customEmoji")}
+            placeholder={t("pasteEmoji")}
             value={layer.emoji ?? ""}
             onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => {
@@ -92,11 +97,9 @@ export function EmojiFields({
           />
         </label>
         {invalid ? (
-          <small role="alert">Выберите один эмодзи, например 👩🏽‍🚀.</small>
+          <small role="alert">{t("oneEmoji")}</small>
         ) : (
-          <small>
-            На Mac нажмите Ctrl + ⌘ + пробел, в Windows — Win + точка.
-          </small>
+          <small>{t("shortcut")}</small>
         )}
         <div className="emoji-palette">
           {choices.map((emoji) => (

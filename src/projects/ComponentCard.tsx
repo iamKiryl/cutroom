@@ -1,5 +1,7 @@
 import { Player } from "@remotion/player";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { displayLayer } from "../i18n/catalog";
 import { LayerStack } from "../video/LayerStack";
 import type { Layer } from "../video/layers";
 import {
@@ -36,9 +38,12 @@ export function ComponentCard(props: Props) {
   );
 }
 function Editor({ item, frames, format, used, insert, save, remove }: Props) {
+  const { t, i18n } = useTranslation("editor");
   const [draft, setDraft] = useState(item);
   const [editing, setEditing] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState<
+    "checkComponent" | "updated" | "downloadFailed"
+  >();
   const { width, height } = frameDimensions[format];
   const layers = draft.parts.map((p) => p.layer);
   function change(
@@ -49,7 +54,7 @@ function Editor({ item, frames, format, used, insert, save, remove }: Props) {
       ...draft,
       parts: draft.parts.map((p, j) => (i === j ? { ...p, ...values } : p)),
     });
-    setMessage("");
+    setMessage(undefined);
   }
   return (
     <form
@@ -58,13 +63,13 @@ function Editor({ item, frames, format, used, insert, save, remove }: Props) {
         if (editing) {
           const parsed = componentSchema.safeParse(draft);
           if (!parsed.success) {
-            setMessage("Проверьте название и параметры компонента.");
+            setMessage("checkComponent");
             return;
           }
           if (save(parsed.data)) {
             setEditing(false);
             setDraft(parsed.data);
-            setMessage("Изменения сохранены в библиотеке.");
+            setMessage("updated");
           }
         } else insert(instantiate(item, new FormData(e.currentTarget), used));
       }}
@@ -91,9 +96,9 @@ function Editor({ item, frames, format, used, insert, save, remove }: Props) {
       </div>
       {editing && (
         <label>
-          Название
+          {t("name")}
           <input
-            aria-label="Новое название"
+            aria-label={t("rename")}
             required
             maxLength={80}
             value={draft.name}
@@ -102,7 +107,7 @@ function Editor({ item, frames, format, used, insert, save, remove }: Props) {
         </label>
       )}
       {draft.parts.map(({ layer: l, text, color }, i) => {
-        const title = `${i + 1}. ${l.name}`;
+        const title = `${i + 1}. ${displayLayer(l, i18n.language)}`;
         const canText = ["text", "player", "icon"].includes(l.kind);
         const canColor = !l.emoji && !["chat", "icon"].includes(l.kind);
         return (
@@ -114,12 +119,12 @@ function Editor({ item, frames, format, used, insert, save, remove }: Props) {
                   checked={text}
                   onChange={(e) => change(i, { text: e.target.checked })}
                 />
-                Разрешить замену текста
+                {t("editText")}
               </label>
             )}
             {(editing ? canText : text) && (
               <label>
-                {title} · текст
+                {title} · {t("text")}
                 <input
                   name={`text-${l.id}`}
                   maxLength={220}
@@ -137,13 +142,13 @@ function Editor({ item, frames, format, used, insert, save, remove }: Props) {
                   checked={color}
                   onChange={(e) => change(i, { color: e.target.checked })}
                 />
-                Разрешить замену цвета
+                {t("editColor")}
               </label>
             )}
             {(editing ? canColor : color) && (
               <>
                 <label>
-                  {title} · цвет
+                  {title} · {t("color")}
                   <input
                     name={`color-${l.id}`}
                     type="color"
@@ -164,11 +169,7 @@ function Editor({ item, frames, format, used, insert, save, remove }: Props) {
                     }}
                   />
                 </label>
-                {l.keys && (
-                  <small>
-                    Новый цвет заменит цвет во всех ключевых кадрах слоя.
-                  </small>
-                )}
+                {l.keys && <small>{t("replaceColor")}</small>}
               </>
             )}
           </div>
@@ -176,34 +177,34 @@ function Editor({ item, frames, format, used, insert, save, remove }: Props) {
       })}
       {editing ? (
         <>
-          <button type="submit">Сохранить изменения</button>
+          <button type="submit">{t("saveChanges")}</button>
           <button
             type="button"
             onClick={() => {
               setEditing(false);
               setDraft(item);
-              setMessage("");
+              setMessage(undefined);
             }}
           >
-            Отмена
+            {t("cancel")}
           </button>
         </>
       ) : (
         <>
           {used + layers.length > 30 ? (
-            <small>Недостаточно места в сцене. Максимум 30 слоёв.</small>
+            <small>{t("full")}</small>
           ) : (
-            <button type="submit">Вставить компонент</button>
+            <button type="submit">{t("insert")}</button>
           )}
           <div className="component-actions">
             <button
               type="button"
               onClick={() => {
                 setEditing(true);
-                setMessage("");
+                setMessage(undefined);
               }}
             >
-              Изменить
+              {t("edit")}
             </button>
             <button
               type="button"
@@ -211,23 +212,17 @@ function Editor({ item, frames, format, used, insert, save, remove }: Props) {
                 try {
                   downloadComponent(item);
                 } catch {
-                  setMessage(
-                    "Не удалось скачать компонент. Лимит файла — 512 КБ.",
-                  );
+                  setMessage("downloadFailed");
                 }
               }}
             >
-              Скачать
+              {t("download")}
             </button>
             <button
               type="button"
-              aria-label="Удалить из библиотеки"
+              aria-label={t("deletePreset")}
               onClick={() => {
-                if (
-                  window.confirm(
-                    `Удалить компонент «${item.name}» из библиотеки?`,
-                  )
-                )
+                if (window.confirm(t("confirmComponent", { name: item.name })))
                   remove();
               }}
             >
@@ -236,7 +231,7 @@ function Editor({ item, frames, format, used, insert, save, remove }: Props) {
           </div>
         </>
       )}
-      {message && <small role="status">{message}</small>}
+      {message && <small role="status">{t(message)}</small>}
     </form>
   );
 }

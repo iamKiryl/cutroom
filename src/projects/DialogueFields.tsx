@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { dialogueFrames, parseDialogue } from "../video/dialogue";
 import { type Layer, layerSchema } from "../video/layers";
 import { projectVideo } from "../video/project-plan";
@@ -13,8 +14,13 @@ export function DialogueFields({
   frames: number;
   resize: (n: number) => void;
 }) {
+  const { t } = useTranslation("editor");
+  const { t: content } = useTranslation("content");
   const text = layer.dialogue ?? "";
-  const { error, messages } = parseDialogue(text);
+  const { t: validation } = useTranslation("validation");
+  const { error, messages } = parseDialogue(text, (key, params) =>
+    validation(key, params ?? { number: "" }),
+  );
   const duration = dialogueFrames(text, 1, projectVideo.fps);
   const fraction = ((layer.end ?? 100) - (layer.start ?? 0)) / 100;
   const seconds = (n: number) => (n / projectVideo.fps).toFixed(1);
@@ -22,13 +28,13 @@ export function DialogueFields({
   return (
     <>
       <label>
-        Диалог
+        {t("dialogue")}
         <textarea
           rows={6}
           id="layer-text"
-          aria-label="Диалог"
+          aria-label={t("dialogue")}
           value={text}
-          placeholder="Имя: сообщение"
+          placeholder={t("example")}
           onChange={(e) => patch({ dialogue: e.currentTarget.value })}
         />
       </label>
@@ -36,12 +42,26 @@ export function DialogueFields({
         <small role="alert">{error}</small>
       ) : (
         <small>
-          Реплик — {messages.length}. Каждая строка в формате «Имя: текст».
-          Первый участник {layer.flip ? "слева" : "справа"}.
+          {t("messages", {
+            total: messages.length,
+            side: layer.flip ? t("left") : t("right"),
+          })}
         </small>
       )}
       <label>
-        Оформление
+        {content("statusLanguage")}
+        <select
+          value={layer.statusLanguage ?? "ru"}
+          onChange={(e) =>
+            patch({ statusLanguage: e.target.value === "en" ? "en" : "ru" })
+          }
+        >
+          <option value="en">English</option>
+          <option value="ru">Русский</option>
+        </select>
+      </label>
+      <label>
+        {t("theme")}
         <select
           value={layer.theme ?? "dark"}
           onChange={(e) =>
@@ -50,14 +70,14 @@ export function DialogueFields({
             })
           }
         >
-          <option value="dark">Ночь</option>
-          <option value="light">Свет</option>
-          <option value="glass">Только облачка</option>
+          <option value="dark">{t("night")}</option>
+          <option value="light">{t("light")}</option>
+          <option value="glass">{t("glass")}</option>
         </select>
       </label>
       <div className="prop-grid">
         <label>
-          Слева
+          {t("fromLeft")}
           <input
             type="color"
             value={
@@ -68,7 +88,7 @@ export function DialogueFields({
           />
         </label>
         <label>
-          Справа
+          {t("fromRight")}
           <input
             type="color"
             value={layer.color}
@@ -77,7 +97,7 @@ export function DialogueFields({
         </label>
       </div>
       <button type="button" onClick={() => patch({ flip: !layer.flip })}>
-        Поменять стороны
+        {t("swap")}
       </button>
       <label className="chat-toggle">
         <input
@@ -85,7 +105,7 @@ export function DialogueFields({
           checked={layer.typing !== false}
           onChange={(e) => patch({ typing: e.currentTarget.checked })}
         />
-        Индикатор печати
+        {t("typing")}
       </label>
       <label className="chat-toggle">
         <input
@@ -93,16 +113,13 @@ export function DialogueFields({
           checked={layer.emojiMotion !== false}
           onChange={(e) => patch({ emojiMotion: e.currentTarget.checked })}
         />
-        Анимация эмоджи
+        {t("emojiMotion")}
       </label>
       <details>
-        <summary>Темп · сцена {seconds(frames)} с</summary>
-        <small>
-          Сообщения укладываются в длительность слоя. Изменение темпа меняет
-          длину всей сцены.
-        </small>
+        <summary>{t("tempo", { time: seconds(frames) })}</summary>
+        <small>{t("paceHelp")}</small>
         <label>
-          Длительность сцены, с
+          {t("duration")}
           <input
             type="number"
             key={frames}
@@ -129,7 +146,7 @@ export function DialogueFields({
           disabled={!!error || fraction <= 0}
           onClick={() => resize(suggested)}
         >
-          Подобрать по тексту · {seconds(suggested)} с
+          {t("autoTime", { time: seconds(suggested) })}
         </button>
       </details>
     </>

@@ -1,4 +1,6 @@
 import { type ComponentProps, useLayoutEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import i18n from "../i18n";
 
 type Entry = { url: string; index: number; scroll: number };
 let current: Entry = {
@@ -19,10 +21,7 @@ export function useDraftGuard(dirty: boolean) {
   }, [dirty]);
 }
 function mayLeave() {
-  return (
-    !blocked ||
-    window.confirm("Покинуть проект и сбросить несохранённый монтаж?")
-  );
+  return !blocked || window.confirm(i18n.t("leave"));
 }
 export function navigate(url: string, replace = false) {
   if (!replace && (url === current.url || !mayLeave())) return;
@@ -101,10 +100,11 @@ export function Link({
   );
 }
 export function Skeleton({ cards = false }: { cards?: boolean }) {
+  const { t } = useTranslation();
   return (
     <div
       role="status"
-      aria-label="Загрузка"
+      aria-label={t("loading")}
       className={cards ? "skeleton gallery" : "skeleton loading-frame"}
     >
       {cards ? (

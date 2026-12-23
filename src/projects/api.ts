@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
+import i18n from "../i18n";
+import { type ErrorCode, resources } from "../i18n/resources";
 
 export class ApiError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly code?: ErrorCode;
+  constructor(status: number, message: string, code?: unknown) {
     super(message);
     this.status = status;
+    if (typeof code === "string" && Object.hasOwn(resources.en.errors, code))
+      this.code = code as ErrorCode;
   }
 }
 
@@ -15,10 +20,7 @@ export async function api<T = void>(
   const res = await fetch(`/api${path}`, init);
   if (!res.ok) {
     const data = await res.json().catch(() => null);
-    throw new ApiError(
-      res.status,
-      data?.error ?? "Не удалось выполнить запрос.",
-    );
+    throw new ApiError(res.status, data?.error ?? "", data?.code);
   }
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
@@ -32,16 +34,20 @@ export function json(method: "POST" | "PATCH", data: object): RequestInit {
 }
 
 export function errorMessage(error: unknown) {
-  return error instanceof Error
+  if (error instanceof ApiError && error.code)
+    return i18n.t(error.code, { ns: "errors" });
+  return error instanceof Error &&
+    error.message &&
+    !(error instanceof TypeError)
     ? error.message
-    : "Не удалось выполнить запрос.";
+    : i18n.t("requestFailed", { ns: "errors" });
 }
 
 export function useResource<T>(load: (signal: AbortSignal) => Promise<T>) {
   const [attempt, retry] = useState(0);
   const [state, setState] = useState<{
     data?: T;
-    error?: string;
+    error?: Error;
     source?: typeof load;
     attempt?: number;
   }>({});
@@ -55,7 +61,11 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<T>) {
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted)
-          setState({ error: errorMessage(error), source: load, attempt });
+          setState({
+            error: error instanceof Error ? error : new Error(),
+            source: load,
+            attempt,
+          });
       });
     return () => controller.abort();
   }, [load, attempt]);

@@ -1,4 +1,5 @@
 import { type FormEvent, useCallback, useLayoutEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { api, errorMessage, json, useResource } from "./api";
 import { Link, navigate, Skeleton } from "./navigation";
 import type { ProjectCard, Viewer } from "./types";
@@ -14,6 +15,7 @@ export function Gallery({
   viewer: Viewer | null;
   askLogin: (action: "mine" | "create") => void;
 }) {
+  const { t } = useTranslation("common");
   const filter =
     viewer && new URLSearchParams(location.search).get("filter") === "mine"
       ? "mine"
@@ -35,14 +37,14 @@ export function Gallery({
   useLayoutEffect(() => {
     if (data && entry.scroll) window.scrollTo(0, entry.scroll);
   }, [entry, data]);
-  const [failure, setFailure] = useState("");
+  const [failure, setFailure] = useState<Error>();
   const [pending, setPending] = useState(false);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const title = new FormData(event.currentTarget).get("title");
     setPending(true);
-    setFailure("");
+    setFailure(undefined);
     try {
       const result = await api<{ id: string }>(
         "/projects",
@@ -51,7 +53,7 @@ export function Gallery({
       cache.delete("mine");
       navigate(`/projects/${result.id}`, true);
     } catch (error) {
-      setFailure(errorMessage(error));
+      setFailure(error instanceof Error ? error : new Error());
       setPending(false);
     }
   }
@@ -59,13 +61,13 @@ export function Gallery({
   return (
     <main className="shell">
       <div className="page-heading">
-        <h1>Проекты</h1>
+        <h1>{t("projects")}</h1>
         {viewer ? (
           <Link
             className="button primary"
             href={filter === "mine" ? "/?filter=mine&new=1" : "/?new=1"}
           >
-            Создать проект
+            {t("newProject")}
           </Link>
         ) : (
           <button
@@ -73,51 +75,49 @@ export function Gallery({
             type="button"
             onClick={() => askLogin("create")}
           >
-            Создать проект
+            {t("newProject")}
           </button>
         )}
       </div>
-      <nav className="filters" aria-label="Фильтр проектов">
+      <nav className="filters" aria-label={t("filter")}>
         <Link href="/" aria-current={filter === "all" ? "page" : undefined}>
-          Все
+          {t("all")}
         </Link>
         {viewer ? (
           <Link
             href="/?filter=mine"
             aria-current={filter === "mine" ? "page" : undefined}
           >
-            Мои
+            {t("mine")}
           </Link>
         ) : (
           <button type="button" onClick={() => askLogin("mine")}>
-            Мои
+            {t("mine")}
           </button>
         )}
       </nav>
       {creating && (
         <form className="panel editor" onSubmit={create}>
           <label>
-            Название проекта
+            {t("title")}
             <input name="title" required maxLength={100} />
           </label>
           <button type="submit" className="primary" disabled={pending}>
-            Создать
+            {t("create")}
           </button>
-          {failure && <p role="alert">{failure}</p>}
+          {failure && <p role="alert">{errorMessage(failure)}</p>}
         </form>
       )}
       {error && (
         <p role="alert">
-          {error}{" "}
+          {errorMessage(error)}{" "}
           <button type="button" onClick={retry}>
-            Повторить
+            {t("retry")}
           </button>
         </p>
       )}
       {!data && !error && <Skeleton cards />}
-      {data?.length === 0 && (
-        <p className="muted">Здесь появятся ваши проекты.</p>
-      )}
+      {data?.length === 0 && <p className="muted">{t("empty")}</p>}
       <div className="gallery">
         {data?.map((project) => (
           <Link
@@ -129,7 +129,7 @@ export function Gallery({
               {project.coverUrl ? (
                 <img src={project.coverUrl} alt="" />
               ) : (
-                <span>Черновик</span>
+                <span>{t("draft")}</span>
               )}
             </div>
             <div className="card-text">

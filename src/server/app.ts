@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import express, { type ErrorRequestHandler, type Request } from "express";
 import multer from "multer";
 import sharp from "sharp";
+import type { ErrorCode } from "../i18n/resources.ts";
 import type {
   Material,
   ProjectCard,
@@ -32,15 +33,17 @@ import {
 
 class HttpError extends Error {
   readonly status: number;
+  readonly code?: ErrorCode;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: ErrorCode) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
-const missing = () => new HttpError(404, "Проект не найден.");
+const missing = () => new HttpError(404, "Проект не найден.", "missingProject");
 const forbidden = () =>
-  new HttpError(403, "У вас нет доступа к редактированию.");
+  new HttpError(403, "У вас нет доступа к редактированию.", "noAccess");
 const upload = multer({
   storage: multer.memoryStorage(),
   defParamCharset: "utf8",
@@ -50,7 +53,11 @@ const upload = multer({
 function readTitle(body: unknown) {
   const title = (body as { title?: unknown } | null)?.title;
   if (typeof title !== "string" || !title.trim() || title.trim().length > 100) {
-    throw new HttpError(400, "Введите название от 1 до 100 символов.");
+    throw new HttpError(
+      400,
+      "Введите название от 1 до 100 символов.",
+      "titleLength",
+    );
   }
   return title.trim();
 }
@@ -65,7 +72,11 @@ async function readImage(file: Express.Multer.File) {
     bytes.toString("ascii", 0, 4) === "RIFF" &&
     bytes.toString("ascii", 8, 12) === "WEBP";
   if (!png && !jpeg && !webp)
-    throw new HttpError(415, "Загрузите изображение PNG, JPEG или WebP.");
+    throw new HttpError(
+      415,
+      "Загрузите изображение PNG, JPEG или WebP.",
+      "imageType",
+    );
   try {
     const image = sharp(bytes, {
       limitInputPixels: 16_000_000,
@@ -79,6 +90,7 @@ async function readImage(file: Express.Multer.File) {
     throw new HttpError(
       415,
       "Файл должен быть статичным изображением до 16 мегапикселей.",
+      "imageSize",
     );
   }
   return {
@@ -119,7 +131,8 @@ export function createApp(
 
   function requireViewer(req: Request) {
     const viewer = getViewer(db, req);
-    if (!viewer) throw new HttpError(401, "Войдите в Cutroom.");
+    if (!viewer)
+      throw new HttpError(401, "Войдите в Cutroom.", "loginRequired");
     return viewer;
   }
 
@@ -153,7 +166,8 @@ export function createApp(
         ? req.body.email.trim().toLowerCase()
         : "";
     const password = req.body?.password;
-    const invalid = () => new HttpError(401, "Неверный email или пароль.");
+    const invalid = () =>
+      new HttpError(401, "Неверный email или пароль.", "credentials");
     if (
       email.length > 254 ||
       !emailPattern.test(email) ||
@@ -162,7 +176,11 @@ export function createApp(
     )
       throw invalid();
     if (!allowLogin(db, req.ip ?? "unknown", email))
-      throw new HttpError(429, "Повторите попытку через 15 минут.");
+      throw new HttpError(
+        429,
+        "Повторите попытку через 15 минут.",
+        "rateLimit",
+      );
     const id = authenticate(db, email, password);
     if (!id) throw invalid();
     endSession(db, req);
@@ -282,25 +300,29 @@ export function createApp(
   app.post("/api/workspace/:id/versions/:version/restore", (req, res) => {
     const { id } = requireEditor(req, req.params.id);
     const version = restoreVersion(db, id, req.params.version);
-    if (!version) throw new HttpError(404, "Версия не найдена.");
+    if (!version) throw new HttpError(404, "Версия не найдена.", "version");
     res.status(201).json(version);
   });
   app.post("/api/workspace/:id/versions/:version/export", (req, res) => {
     const { id } = requireEditor(req, req.params.id);
     const asset = exports.start(id, req.params.version);
-    if (!asset) throw new HttpError(404, "Версия не найдена.");
+    if (!asset) throw new HttpError(404, "Версия не найдена.", "version");
     res.status(asset.status === "pending" ? 202 : 200).json(asset);
   });
   app.get("/api/workspace/:id/versions/:version/video.mp4", (req, res) => {
     const { id } = requireEditor(req, req.params.id);
     const path = exports.artifact(id, req.params.version, "video.mp4");
-    if (!path) throw new HttpError(404, "Экспорт ещё не готов.");
+    if (!path) throw new HttpError(404, "Экспорт ещё не готов.", "notReady");
     res.download(path, "cutroom.mp4");
   });
   app.post("/api/workspace/:id/versions/:version/publish", (req, res) => {
     const { id, title, author } = requireEditor(req, req.params.id);
     if (!exports.publish(id, req.params.version, title, author))
-      throw new HttpError(409, "Сначала экспортируйте выбранную версию.");
+      throw new HttpError(
+        409,
+        "Сначала экспортируйте выбранную версию.",
+        "exportFirst",
+      );
     res.status(204).end();
   });
   app.patch("/api/workspace/:id", (req, res) => {
@@ -321,7 +343,8 @@ export function createApp(
     async (req, res) => {
       const { id } = requireEditor(req, req.params.id);
       const files = req.files as Express.Multer.File[] | undefined;
-      if (!files?.length) throw new HttpError(400, "Выберите изображения.");
+      if (!files?.length)
+        throw new HttpError(400, "Выберите изображения.", "selectImage");
       const images = await Promise.all(files.map(readImage));
       requireEditor(req, id);
       const insert = db.prepare("INSERT INTO materials VALUES (?, ?, ?, ?, ?)");
@@ -346,18 +369,24 @@ export function createApp(
         throw new HttpError(
           409,
           "Изображение используется в ролике или при генерации.",
+          "imageUsed",
         );
       const deleted = db
         .prepare("DELETE FROM materials WHERE project_id = ? AND id = ?")
         .run(id, material);
-      if (!deleted.changes) throw new HttpError(404, "Изображение не найдено.");
+      if (!deleted.changes)
+        throw new HttpError(404, "Изображение не найдено.", "imageMissing");
     });
     res.status(204).end();
   });
   app.delete("/api/workspace/:id", (req, res) => {
     const { id, preview } = requireEditor(req, req.params.id);
     if (preview === "audio-player")
-      throw new HttpError(409, "Опубликованное демо защищено от удаления.");
+      throw new HttpError(
+        409,
+        "Опубликованное демо защищено от удаления.",
+        "protectedDemo",
+      );
     const jobs = writeTransaction(db, () => {
       expireAttempts(db, id);
       if (
@@ -370,11 +399,13 @@ export function createApp(
         throw new HttpError(
           409,
           "Дождитесь завершения генерации перед удалением проекта.",
+          "beforeDelete",
         );
       if (exports.list(id).some(({ status }) => status === "pending"))
         throw new HttpError(
           409,
           "Дождитесь завершения экспорта перед удалением проекта.",
+          "waitExport",
         );
       const jobs = exports.jobs(id);
       db.prepare("DELETE FROM publications WHERE project_id = ?").run(id);
@@ -395,7 +426,8 @@ export function createApp(
       .get(req.params.material, id) as
       | { mime: string; bytes: Uint8Array }
       | undefined;
-    if (!file) throw new HttpError(404, "Изображение не найдено.");
+    if (!file)
+      throw new HttpError(404, "Изображение не найдено.", "imageMissing");
     res.type(file.mime).send(Buffer.from(file.bytes));
   });
   app.use("/api", (_req, _res, next) =>
@@ -413,20 +445,25 @@ export function createApp(
   const handleError: ErrorRequestHandler = (error, _req, res, next) => {
     if (res.headersSent) return next(error);
     if (error instanceof HttpError) {
-      res.status(error.status).json({ error: error.message });
+      res.status(error.status).json({ error: error.message, code: error.code });
     } else if (error instanceof multer.MulterError) {
       res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({
+        code: "upload",
         error: "Загрузите до двух изображений за раз, до 10 МБ каждое.",
       });
     } else if (error.status === 416) {
       res.status(416).end();
     } else if (error.status === 404) {
-      res.status(404).json({ error: "Файл не найден." });
+      res.status(404).json({ code: "file", error: "Файл не найден." });
     } else if (error.status === 400 || error.status === 413) {
-      res.status(error.status).json({ error: "Некорректный запрос." });
+      res
+        .status(error.status)
+        .json({ code: "invalid", error: "Некорректный запрос." });
     } else {
       console.error(error);
-      res.status(500).json({ error: "Внутренняя ошибка Cutroom." });
+      res
+        .status(500)
+        .json({ code: "internal", error: "Внутренняя ошибка Cutroom." });
     }
   };
   app.use(handleError);

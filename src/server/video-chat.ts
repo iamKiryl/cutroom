@@ -46,6 +46,7 @@ export function createVideoChat(
       return {
         status: 400,
         body: {
+          code: "brief",
           error:
             "Введите бриф до 2000 символов и выберите формат либо два разных изображения.",
         },
@@ -73,7 +74,10 @@ export function createVideoChat(
       if (active)
         return {
           status: 409,
-          body: { error: "Дождитесь завершения текущей генерации." },
+          body: {
+            code: "busy",
+            error: "Дождитесь завершения текущей генерации.",
+          },
         };
       const base =
         "baseVersionId" in input
@@ -87,7 +91,10 @@ export function createVideoChat(
             ? []
             : base?.materialIds;
       if (!materialIds)
-        return { status: 404, body: { error: "Версия не найдена." } };
+        return {
+          status: 404,
+          body: { code: "version", error: "Версия не найдена." },
+        };
       const focus = "focus" in input ? input.focus : undefined;
       if (
         focus &&
@@ -100,7 +107,10 @@ export function createVideoChat(
       )
         return {
           status: 400,
-          body: { error: "Выберите объект текущей версии." },
+          body: {
+            code: "chooseObject",
+            error: "Выберите объект текущей версии.",
+          },
         };
       const images: SourceImage[] = [];
       for (const id of materialIds) {
@@ -108,7 +118,10 @@ export function createVideoChat(
         if (!image)
           return {
             status: 400,
-            body: { error: "Выберите два изображения из этого проекта." },
+            body: {
+              code: "twoImages",
+              error: "Выберите два изображения из этого проекта.",
+            },
           };
         images.push(image);
       }

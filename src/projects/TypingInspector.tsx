@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { Action } from "../video/project-plan";
 
 type Style = NonNullable<Action["typingStyle"]>;
@@ -11,6 +12,7 @@ export function TypingInspector({
   update: (style: Style) => void;
   sample?: () => void;
 }) {
+  const { t } = useTranslation("editor");
   const style = action.typingStyle;
   const background = style ? style.background : "#f8faf9";
   const foreground = style ? style.foreground : "#202824";
@@ -24,11 +26,11 @@ export function TypingInspector({
     update({ background, foreground, ...style, ...change });
   return (
     <fieldset className="timeline-fields">
-      <legend>Оформление печати</legend>
+      <legend>{t("typingStyle")}</legend>
       <label>
-        Фон поля
+        {t("field")}
         <select
-          aria-label="Фон поля"
+          aria-label={t("field")}
           value={mode}
           onChange={(e) =>
             patch({
@@ -41,14 +43,14 @@ export function TypingInspector({
             })
           }
         >
-          <option value="auto">Из изображения</option>
-          <option value="transparent">Прозрачный</option>
-          <option value="color">Свой цвет</option>
+          <option value="auto">{t("sample")}</option>
+          <option value="transparent">{t("transparent")}</option>
+          <option value="color">{t("custom")}</option>
         </select>
       </label>
       {mode === "color" && (
         <label>
-          Цвет фона {background}
+          {t("background")} {background}
           <input
             type="color"
             value={background}
@@ -58,11 +60,11 @@ export function TypingInspector({
       )}
       {sample && (
         <button type="button" onClick={sample}>
-          Взять цвет с кадра
+          {t("pick")}
         </button>
       )}
       <label>
-        Цвет текста {foreground ?? "· авто"}
+        {t("foreground")} {foreground ?? t("auto")}
         <input
           type="color"
           value={foreground ?? "#ffffff"}
@@ -74,12 +76,12 @@ export function TypingInspector({
         disabled={!foreground}
         onClick={() => patch({ foreground: undefined })}
       >
-        Автоконтраст
+        {t("contrast")}
       </button>
       <label>
-        Шрифт
+        {t("font")}
         <select
-          aria-label="Шрифт"
+          aria-label={t("font")}
           value={style?.font ?? "sans"}
           onChange={(e) => patch({ font: e.target.value as Style["font"] })}
         >
@@ -89,7 +91,7 @@ export function TypingInspector({
         </select>
       </label>
       <label>
-        Размер текста, %
+        {t("textSize")}
         <input
           type="number"
           min={50}

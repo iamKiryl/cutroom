@@ -125,7 +125,10 @@ export function saveVideoEdit(
 ) {
   const parsed = videoEdit.safeParse(body);
   if (!parsed.success)
-    return { status: 400, body: { error: "Некорректный монтажный план." } };
+    return {
+      status: 400,
+      body: { code: "badPlan", error: "Некорректный монтажный план." },
+    };
   const { videoId, revision, plan } = parsed.data;
   return writeTransaction(db, () => {
     expireAttempts(db, projectId);
@@ -138,20 +141,24 @@ export function saveVideoEdit(
     )
       return {
         status: 409,
-        body: { error: "Дождитесь завершения текущей генерации." },
+        body: {
+          code: "busy",
+          error: "Дождитесь завершения текущей генерации.",
+        },
       };
     const saved = readVersion(db, projectId);
     if ((saved?.id ?? null) !== videoId || (saved?.revision ?? 0) !== revision)
       return {
         status: 409,
         body: {
+          code: "conflict",
           error: "Ролик изменился. Обновите страницу перед сохранением.",
         },
       };
     if (!validLayerAssets(db, projectId, plan))
       return {
         status: 400,
-        body: { error: "Изображение недоступно в проекте." },
+        body: { code: "asset", error: "Изображение недоступно в проекте." },
       };
     const issue = planIssue(plan, saved?.materialIds ?? []);
     if (issue) return { status: 400, body: { error: issue } };

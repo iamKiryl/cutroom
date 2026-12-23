@@ -1,5 +1,8 @@
 import { useRef, useState } from "react";
-import { type Layer, layerNames } from "../video/layers";
+import { useTranslation } from "react-i18next";
+import { displayLayer } from "../i18n/catalog";
+import { LibraryError, type LibraryNotice } from "../i18n/editor";
+import type { Layer } from "../video/layers";
 import type { FrameFormat } from "../video/project-plan";
 import { ComponentCard } from "./ComponentCard";
 import {
@@ -25,21 +28,28 @@ export function ComponentBuilder({
   layers: Layer[];
   selected?: Layer;
   insert: (layers: Layer[]) => void;
-  notify: (message: string) => void;
+  notify: (message: LibraryNotice) => void;
 }) {
+  const { t } = useTranslation("editor");
   const picker = useRef<HTMLInputElement>(null);
   const key = `cutroom:components:v1:${viewerId}`;
   const [items, setItems] = useState(() => readComponents(key));
-  const [error, setError] = useState("");
+  const [error, setError] = useState<
+    | "componentFailed"
+    | "two"
+    | "checkLayers"
+    | "openFailed"
+    | LibraryError["key"]
+  >();
   const available = layers.filter((l) => !l.hidden && !l.locked && !l.assetId);
   function store(next: ComponentPreset[]) {
     try {
       localStorage.setItem(key, JSON.stringify(next));
       setItems(next);
-      setError("");
+      setError(undefined);
       return true;
     } catch {
-      setError("Не удалось сохранить компоненты в этом браузере.");
+      setError("componentFailed");
       return false;
     }
   }
@@ -47,11 +57,8 @@ export function ComponentBuilder({
     <div className="component-builder">
       {layers.length > 0 && (
         <details>
-          <summary>Создать компонент</summary>
-          <small>
-            Выберите минимум два видимых незаблокированных слоя без изображений.
-            Отметьте, что можно менять при вставке.
-          </small>
+          <summary>{t("createComponent")}</summary>
+          <small>{t("componentHint")}</small>
           {available.length >= 2 && (
             <form
               key={selected?.id}
@@ -72,26 +79,20 @@ export function ComponentBuilder({
                   parts,
                 });
                 if (!parsed.success) {
-                  setError(
-                    parts.length < 2
-                      ? "Выберите хотя бы два слоя."
-                      : "Проверьте название и параметры слоёв.",
-                  );
+                  setError(parts.length < 2 ? "two" : "checkLayers");
                   return;
                 }
                 if (store([...readComponents(key), parsed.data])) {
                   form.reset();
                   form.closest("details")?.removeAttribute("open");
-                  notify(
-                    "Компонент сохранён в этом браузере. Откройте «＋ Объект» → «Мои компоненты».",
-                  );
+                  notify("componentSaved");
                 }
               }}
             >
               <input
                 name="name"
-                aria-label="Название компонента"
-                placeholder="Название компонента"
+                aria-label={t("componentName")}
+                placeholder={t("componentName")}
                 required
                 maxLength={80}
               />
@@ -107,14 +108,14 @@ export function ComponentBuilder({
                   }
                 />
               ))}
-              <button type="submit">Сохранить компонент</button>
+              <button type="submit">{t("saveComponent")}</button>
             </form>
           )}
         </details>
       )}
       {items.length > 0 && (
         <>
-          <strong className="library-title">Мои компоненты</strong>
+          <strong className="library-title">{t("components")}</strong>
           {items.map((item) => (
             <ComponentCard
               key={item.id}
@@ -140,14 +141,13 @@ export function ComponentBuilder({
         type="file"
         hidden
         accept=".json,application/json"
-        aria-label="Файл компонента"
+        aria-label={t("file")}
         onChange={async (e) => {
           const file = e.target.files?.[0];
           e.target.value = "";
           if (!file) return;
           try {
-            if (file.size > componentLimit)
-              throw new Error("Максимальный размер компонента — 512 КБ.");
+            if (file.size > componentLimit) throw new LibraryError("fileLimit");
             const imported = importComponent(await file.text());
             const current = readComponents(key);
             if (current.some((x) => x.name === imported.name)) {
@@ -157,21 +157,16 @@ export function ComponentBuilder({
                 imported.name = `${base} (${i++})`;
               } while (current.some((x) => x.name === imported.name));
             }
-            if (store([...current, imported]))
-              notify("Компонент добавлен в библиотеку.");
+            if (store([...current, imported])) notify("imported");
           } catch (err) {
-            setError(
-              err instanceof Error
-                ? err.message
-                : "Не удалось открыть компонент.",
-            );
+            setError(err instanceof LibraryError ? err.key : "openFailed");
           }
         }}
       />
       <button type="button" onClick={() => picker.current?.click()}>
-        Импортировать компонент
+        {t("importComponent")}
       </button>
-      {error && <small role="alert">{error}</small>}
+      {error && <small role="alert">{t(error)}</small>}
     </div>
   );
 }
@@ -184,6 +179,7 @@ function Part({
   included: boolean;
   index: number;
 }) {
+  const { t, i18n } = useTranslation("editor");
   const [active, setActive] = useState(included);
   return (
     <div>
@@ -194,20 +190,20 @@ function Part({
           checked={active}
           onChange={(e) => setActive(e.target.checked)}
         />
-        {index + 1}. {l.name || layerNames[l.kind]}
+        {index + 1}. {displayLayer(l, i18n.language)}
       </label>
       {active && (
         <div className="component-options">
           {["text", "player", "icon"].includes(l.kind) && (
             <label>
               <input type="checkbox" name={`text-${l.id}`} defaultChecked />
-              Текст
+              {t("text")}
             </label>
           )}
           {!l.emoji && !["chat", "icon"].includes(l.kind) && (
             <label>
               <input type="checkbox" name={`color-${l.id}`} />
-              Цвет
+              {t("color")}
             </label>
           )}
         </div>

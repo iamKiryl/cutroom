@@ -4,6 +4,7 @@ import {
   type ReactNode,
   useRef,
 } from "react";
+import { useTranslation } from "react-i18next";
 import type { DragMode } from "./timeline-edit";
 
 export function TimelineBlock({
@@ -33,6 +34,7 @@ export function TimelineBlock({
     cancelled: boolean,
   ) => void;
 }) {
+  const { t } = useTranslation("timeline");
   const pointer = useRef<{
     origin: number;
     width: number;
@@ -108,7 +110,7 @@ export function TimelineBlock({
         type="button"
         disabled={disabled}
         className="timeline-handle start-handle"
-        aria-label={`Начало: ${label}`}
+        aria-label={t("start", { label })}
         tabIndex={-1}
         onPointerDown={(event) => start(event, "start")}
         {...handlers}
@@ -117,7 +119,7 @@ export function TimelineBlock({
         type="button"
         disabled={disabled}
         className="timeline-handle end-handle"
-        aria-label={`Конец: ${label}`}
+        aria-label={t("end", { label })}
         tabIndex={-1}
         onPointerDown={(event) => start(event, "end")}
         {...handlers}

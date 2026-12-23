@@ -1,9 +1,9 @@
 import { type FormEvent, useRef, useState } from "react";
-import { effectCatalog } from "../video/project-effects";
+import { useTranslation } from "react-i18next";
 import type { FrameFormat } from "../video/project-plan";
 import { api, errorMessage, json } from "./api";
 import BriefInput from "./BriefInput";
-import { appendEffect } from "./effect-commands";
+import { appendEffect, matchingEffects } from "./effect-commands";
 import { FrameFormatField } from "./FrameFormatField";
 import type { VideoAttempt, VideoVersion, Workspace } from "./types";
 
@@ -24,6 +24,7 @@ export function ProjectChat({
   onRevision: (submissionId: string, baseId: string) => void;
   selectVersion: (id: string | null) => void;
 }) {
+  const { t, i18n } = useTranslation("editor");
   const latest = project.attempts.at(-1);
   const [brief, setBrief] = useState("");
   const [newVideo, setNewVideo] = useState(false);
@@ -37,7 +38,7 @@ export function ProjectChat({
     latest?.materialIds ?? [],
   );
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Error>();
   const unconfirmed = useRef<{ payload: string; id: string }>(null);
   const disabled = submitting || latest?.status === "pending";
   const names = new Map(project.materials.map(({ id, name }) => [id, name]));
@@ -55,7 +56,7 @@ export function ProjectChat({
           ? null
           : attempt.baseVersionId,
       );
-    setError("");
+    setError(undefined);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -68,7 +69,7 @@ export function ProjectChat({
     )
       return;
     setSubmitting(true);
-    setError("");
+    setError(undefined);
     const source = base
       ? {
           baseVersionId: base.id,
@@ -96,7 +97,7 @@ export function ProjectChat({
       await refresh();
       unconfirmed.current = null;
     } catch (error) {
-      setError(errorMessage(error));
+      setError(error instanceof Error ? error : new Error());
     } finally {
       setSubmitting(false);
     }
@@ -109,11 +110,11 @@ export function ProjectChat({
         <p className="muted">
           {attempt.materialIds.length
             ? attempt.materialIds
-                .map((id) => names.get(id) ?? "Удалённое изображение")
+                .map((id) => names.get(id) ?? t("missing"))
                 .join(" · ")
-            : attempt.format && `Без изображений · ${attempt.format}`}
+            : attempt.format && `${t("noImages")} · ${attempt.format}`}
         </p>
-        {attempt.status === "pending" && <p role="status">Создаём видео…</p>}
+        {attempt.status === "pending" && <p role="status">{t("creating")}</p>}
         {attempt.status === "failed" && (
           <>
             <p role="alert">{attempt.error}</p>
@@ -128,23 +129,23 @@ export function ProjectChat({
                   disabled={disabled || hasUnsavedEdit}
                   onClick={() => prepareRetry(attempt)}
                 >
-                  Восстановить запрос
+                  {t("retry")}
                 </button>
               )}
           </>
         )}
-        {attempt.status === "succeeded" && <p role="status">Ролик готов.</p>}
+        {attempt.status === "succeeded" && <p role="status">{t("done")}</p>}
       </li>
     );
   }
 
   return (
-    <section className="panel project-chat" aria-label="Чат с видеоботом">
-      <h2>Чат с видеоботом</h2>
+    <section className="panel project-chat" aria-label={t("assistant")}>
+      <h2>{t("assistant")}</h2>
       {latest && <ol className="chat-history">{renderAttempt(latest)}</ol>}
       {project.attempts.length > 1 && (
         <details className="editor-disclosure">
-          <summary>Предыдущие обращения</summary>
+          <summary>{t("previous")}</summary>
           <ol className="chat-history">
             {project.attempts.slice(0, -1).map(renderAttempt)}
           </ol>
@@ -153,7 +154,7 @@ export function ProjectChat({
       <form onSubmit={submit}>
         {version && (
           <label>
-            Задача для бота
+            {t("task")}
             <select
               disabled={disabled}
               value={newVideo ? "new" : "revise"}
@@ -161,15 +162,15 @@ export function ProjectChat({
                 setNewVideo(event.currentTarget.value === "new")
               }
             >
-              <option value="revise">Доработать выбранную версию</option>
-              <option value="new">Создать новый ролик</option>
+              <option value="revise">{t("revise")}</option>
+              <option value="new">{t("newVideo")}</option>
             </select>
           </label>
         )}
         {!base && (
           <fieldset disabled={disabled}>
             <label>
-              Источник сцен
+              {t("source")}
               <select
                 value={graphic ? "graphic" : "images"}
                 onChange={(event) =>
@@ -180,8 +181,8 @@ export function ProjectChat({
                   )
                 }
               >
-                <option value="graphic">Без изображений</option>
-                <option value="images">Два изображения</option>
+                <option value="graphic">{t("noImages")}</option>
+                <option value="images">{t("twoImages")}</option>
               </select>
             </label>
             {graphic && <FrameFormatField value={format} change={setFormat} />}
@@ -196,10 +197,8 @@ export function ProjectChat({
         ) : (
           !graphic && (
             <fieldset disabled={disabled}>
-              <legend>Выберите два изображения</legend>
-              {project.materials.length < 2 && (
-                <p>Загрузите два изображения в материалы проекта.</p>
-              )}
+              <legend>{t("chooseImages")}</legend>
+              {project.materials.length < 2 && <p>{t("uploadHint2")}</p>}
               {project.materials.map(({ id, name }) => {
                 const checked = selected.includes(id);
                 return (
@@ -226,19 +225,16 @@ export function ProjectChat({
             </fieldset>
           )
         )}
-        {base && focus && <p className="muted">Выбран слой «{focus.name}»</p>}
+        {base && focus && (
+          <p className="muted">{t("selected", { name: focus.name })}</p>
+        )}
         <BriefInput value={brief} change={setBrief} disabled={disabled} />
         <details className="effect-catalog">
-          <summary>Что можно попросить</summary>
-          {(base ? !base.materialIds.length : graphic) && (
-            <p>
-              Можно добавить текст, фигуры, смайлики, переписку, пластинку и
-              ретроплеер. Например, «Добавь ретроплеер с голубым эквалайзером».
-            </p>
-          )}
+          <summary>{t("examples")}</summary>
+          {(base ? !base.materialIds.length : graphic) && <p>{t("idea")}</p>}
           <ul>
-            {Object.entries(effectCatalog).map(([kind, effect]) => (
-              <li key={kind}>
+            {matchingEffects("", i18n.language).map((effect) => (
+              <li key={effect.kind}>
                 <button
                   type="button"
                   disabled={disabled}
@@ -256,17 +252,13 @@ export function ProjectChat({
         <p className="muted">
           {base
             ? base.materialIds.length
-              ? "Бриф, план версии и её материалы будут отправлены Google Gemini."
-              : "Бриф и план версии будут отправлены Google Gemini."
+              ? t("sendAll")
+              : t("sendPlan")
             : graphic
-              ? "Бриф будет отправлен Google Gemini."
-              : "Бриф и выбранные изображения будут отправлены Google Gemini."}
+              ? t("sendBrief")
+              : t("sendImages")}
         </p>
-        {hasUnsavedEdit && (
-          <p className="muted">
-            Сохраните или сбросьте правки перед новой генерацией.
-          </p>
-        )}
+        {hasUnsavedEdit && <p className="muted">{t("saveFirst")}</p>}
         <button
           className="primary"
           type="submit"
@@ -278,13 +270,13 @@ export function ProjectChat({
           }
         >
           {base
-            ? "Доработать версию"
+            ? t("reviseVideo")
             : project.video
-              ? "Создать новый ролик"
-              : "Создать видео"}
+              ? t("newVideo")
+              : t("create")}
         </button>
       </form>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{errorMessage(error)}</p>}
     </section>
   );
 }

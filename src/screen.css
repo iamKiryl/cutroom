@@ -709,3 +709,30 @@ select {
     animation-duration: 0s;
   }
 }
+
+.site-header .language-picker {
+  margin-left: auto;
+}
+.site-header .account {
+  min-width: 0;
+}
+.site-header .account span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.site-header button {
+  flex: none;
+}
+@media (max-width: 500px) {
+  .site-header {
+    padding-inline: 14px;
+    gap: 6px;
+  }
+  .site-header .account {
+    gap: 4px;
+  }
+  .site-header .account span {
+    display: none;
+  }
+}

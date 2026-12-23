@@ -1,5 +1,14 @@
 import type { PlayerRef } from "@remotion/player";
-import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useTranslation } from "react-i18next";
+import { displayLayer } from "../i18n/catalog";
+import { LibraryError, type LibraryNotice } from "../i18n/editor";
 import {
   animatedFields,
   keyAtFrame,
@@ -67,22 +76,33 @@ export function LayerInspector({
   commit: (next: Layer[]) => void;
   materials: Material[];
 }) {
+  const { t: catalog } = useTranslation("catalog");
+  const { t, i18n } = useTranslation("editor");
   const picker = useRef<HTMLInputElement>(null);
-  const [blocks] = useState(() =>
-    (["chat", "player", "face", "record"] as const).map((kind) =>
-      createLayer(kind),
-    ),
+  const { t: content } = useTranslation("content");
+  const language = i18n.language === "en" ? "en" : "ru";
+  const blocks = useMemo(
+    () =>
+      (["chat", "player", "face", "record"] as const).map((kind) => {
+        const layer = createLayer(kind);
+        if (kind === "chat") {
+          layer.dialogue = content("sample");
+          layer.statusLanguage = language;
+        }
+        return layer;
+      }),
+    [content, language],
   );
   const storageKey = `cutroom:presets:v1:${viewerId}`;
   const [presets, setPresets] = useState(() => readPresets(storageKey));
-  const [notice, setNotice] = useState("");
-  function storePresets(next: Layer[], message: string) {
+  const [notice, setNotice] = useState<LibraryNotice | LibraryError["key"]>();
+  function storePresets(next: Layer[], message: LibraryNotice) {
     try {
       localStorage.setItem(storageKey, JSON.stringify(next));
       setPresets(next);
       setNotice(message);
     } catch {
-      setNotice("Не удалось сохранить заготовки в этом браузере.");
+      setNotice("presetError");
     }
   }
   const [adding, setAdding] = useState(false);
@@ -113,10 +133,16 @@ export function LayerInspector({
   const times = layer ? transitionTimes(layer) : { entry: 0, leave: 0 };
   const full = layers.length >= 30;
   function add(kind: LayerKind, assetId?: string) {
-    insert(createLayer(kind, assetId));
+    const next = createLayer(kind, assetId);
+    if (kind === "text") next.text = content("yourText");
+    if (kind === "chat") {
+      next.dialogue = content("sample");
+      next.statusLanguage = language;
+    }
+    insert(next);
   }
   function insert(next: Layer) {
-    setNotice("");
+    setNotice(undefined);
     commit([...layers, next]);
     select(next.id);
     setAdding(false);
@@ -137,18 +163,18 @@ export function LayerInspector({
     const key = incoming ? "entrance" : "exit";
     const timing = incoming ? "fadeIn" : "fadeOut";
     const labels = {
-      fade: "Прозрачность",
-      zoom: incoming ? "Увеличение" : "Уменьшение",
-      pop: "Пружина",
-      left: incoming ? "Слева" : "Влево",
-      right: incoming ? "Справа" : "Вправо",
-      top: incoming ? "Сверху" : "Вверх",
-      bottom: incoming ? "Снизу" : "Вниз",
-      blur: "Размытие",
+      fade: t("fade"),
+      zoom: incoming ? t("inZoom") : t("outZoom"),
+      pop: t("spring"),
+      left: incoming ? t("fromLeft") : t("toLeft"),
+      right: incoming ? t("fromRight") : t("toRight"),
+      top: incoming ? t("fromTop") : t("toTop"),
+      bottom: incoming ? t("fromBottom") : t("toBottom"),
+      blur: t("blur"),
     };
     return (
       <label>
-        {incoming ? "Вход" : "Выход"}
+        {incoming ? t("entry") : t("exit")}
         <select
           value={length ? (layer[key] ?? "fade") : "none"}
           onChange={(event) => {
@@ -161,7 +187,7 @@ export function LayerInspector({
               });
           }}
         >
-          <option value="none">Без эффекта</option>
+          <option value="none">{t("noEffect")}</option>
           {transitionStyle.options.map((value) => (
             <option disabled={!available} key={value} value={value}>
               {labels[value]}
@@ -232,7 +258,9 @@ export function LayerInspector({
   return (
     <div className="layers">
       <div className="layer-heading">
-        <strong>Слои · {layers.length}</strong>
+        <strong>
+          {t("layers")} · {layers.length}
+        </strong>
         {layers.length > 0 && (
           <button
             type="button"
@@ -240,7 +268,7 @@ export function LayerInspector({
             disabled={full}
             onClick={() => setAdding(!adding)}
           >
-            ＋ Объект
+            {t("add")}
           </button>
         )}
       </div>
@@ -254,7 +282,7 @@ export function LayerInspector({
           selected={source}
           notify={setNotice}
           insert={(parts) => {
-            setNotice("");
+            setNotice(undefined);
             commit([...layers, ...parts]);
             select(parts[parts.length - 1].id);
             setAdding(false);
@@ -263,7 +291,7 @@ export function LayerInspector({
       )}
       {(adding || !layers.length) && !full && (
         <div className="insert-grid">
-          <strong className="library-title">Библиотека блоков</strong>
+          <strong className="library-title">{t("blocks")}</strong>
           {blocks.map((block) => (
             <BlockCard
               key={block.kind}
@@ -271,12 +299,12 @@ export function LayerInspector({
               insert={() => add(block.kind)}
             />
           ))}
-          <strong className="library-title">Элементы</strong>
+          <strong className="library-title">{t("elements")}</strong>
           {(Object.keys(layerNames) as LayerKind[])
             .filter((k) => k !== "image" && !blocks.some((b) => b.kind === k))
             .map((kind) => (
               <button type="button" key={kind} onClick={() => add(kind)}>
-                {layerNames[kind]}
+                {catalog(`layerNames.${kind}`)}
               </button>
             ))}
           {viewerId && (
@@ -286,24 +314,22 @@ export function LayerInspector({
                 ref={picker}
                 type="file"
                 accept=".json,application/json"
-                aria-label="Файл заготовки"
+                aria-label={t("presetFile")}
                 onChange={async (e) => {
                   const file = e.currentTarget.files?.[0];
                   e.currentTarget.value = "";
                   if (!file) return;
                   try {
                     if (file.size > blockFileLimit)
-                      throw new Error("Максимальный размер блока — 64 КБ.");
+                      throw new LibraryError("presetLimit");
                     const imported = importBlock(await file.text());
                     storePresets(
                       [...readPresets(storageKey), imported],
-                      "Добавлено в «Мои заготовки».",
+                      "presetAdded",
                     );
                   } catch (err) {
                     setNotice(
-                      err instanceof Error
-                        ? err.message
-                        : "Не удалось импортировать файл.",
+                      err instanceof LibraryError ? err.key : "importFailed",
                     );
                   }
                 }}
@@ -313,13 +339,13 @@ export function LayerInspector({
                 className="library-title"
                 onClick={() => picker.current?.click()}
               >
-                Импортировать блок
+                {t("importBlock")}
               </button>
             </>
           )}
           {presets.length > 0 && (
             <details className="preset-list" open>
-              <summary>Мои заготовки</summary>
+              <summary>{t("myPresets")}</summary>
               {presets.map((item) => (
                 <div key={item.id} className="layer-heading">
                   <BlockCard
@@ -328,26 +354,24 @@ export function LayerInspector({
                   />
                   <button
                     type="button"
-                    aria-label={`Скачать заготовку ${item.name}`}
-                    title="Скачать JSON"
+                    aria-label={t("downloadPreset", { name: item.name })}
+                    title={t("downloadJson")}
                     onClick={() => downloadBlock(item)}
                   >
                     ↓ JSON
                   </button>
                   <button
                     type="button"
-                    aria-label={`Удалить заготовку ${item.name}`}
+                    aria-label={t("removePreset", { name: item.name })}
                     onClick={() => {
                       if (
-                        window.confirm(
-                          `Удалить заготовку «${item.name}» из этого браузера?`,
-                        )
+                        window.confirm(t("confirmPreset", { name: item.name }))
                       )
                         storePresets(
                           readPresets(storageKey).filter(
                             (p) => p.id !== item.id,
                           ),
-                          "Заготовка удалена.",
+                          "presetDeleted",
                         );
                     }}
                   >
@@ -359,12 +383,12 @@ export function LayerInspector({
           )}
           {materials.length > 0 ? (
             <select
-              aria-label="Добавить изображение"
+              aria-label={t("addImage")}
               value=""
               onChange={(e) => add("image", e.currentTarget.value)}
             >
               <option value="" disabled>
-                Изображение…
+                {t("imageChoice")}
               </option>
               {materials.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -373,11 +397,11 @@ export function LayerInspector({
               ))}
             </select>
           ) : (
-            <small>Изображения можно загрузить во вкладке «Материалы».</small>
+            <small>{t("uploadHint")}</small>
           )}
         </div>
       )}
-      {notice && <small role="status">{notice}</small>}
+      {notice && <small role="status">{t(notice)}</small>}
       {layers.length > 0 && (
         <div className="layer-list">
           {layers
@@ -391,11 +415,11 @@ export function LayerInspector({
                 onClick={() => select(l.id === selected ? undefined : l.id)}
               >
                 <span style={{ background: l.color }} />
-                {l.emoji} {l.name || layerNames[l.kind]}
+                {l.emoji} {displayLayer(l, i18n.language)}
                 {l.keys ? " ◆" : ""}
-                {l.hidden ? " · скрыт" : ""}
-                {l.locked ? " · заблокирован" : ""}
-                {l.group ? " · группа" : ""}
+                {l.hidden ? t("hidden") : ""}
+                {l.locked ? t("locked") : ""}
+                {l.group ? t("group") : ""}
               </button>
             ))}
         </div>
@@ -408,14 +432,14 @@ export function LayerInspector({
               aria-pressed={!!layer.hidden}
               onClick={() => patch({ hidden: !layer.hidden })}
             >
-              {layer.hidden ? "Показать" : "Скрыть"}
+              {layer.hidden ? t("show") : t("hide")}
             </button>
             <button
               type="button"
               aria-pressed={!!layer.locked}
               onClick={() => patch({ locked: !layer.locked })}
             >
-              {layer.locked ? "Разблокировать" : "Закрепить"}
+              {layer.locked ? t("unlock") : t("lock")}
             </button>
           </div>
           <fieldset disabled={layer.locked} className="layer-props">
@@ -428,11 +452,11 @@ export function LayerInspector({
                 })
               }
             >
-              В центр
+              {t("center")}
             </button>
             {["text", "player", "icon"].includes(layer.kind) && (
               <label>
-                {layer.kind === "player" ? "Название трека" : "Текст объекта"}
+                {layer.kind === "player" ? t("trackTitle") : t("objectText")}
                 <input
                   id="layer-text"
                   value={layer.text}
@@ -467,7 +491,7 @@ export function LayerInspector({
             {layer.kind === "player" && (
               <div className="prop-grid">
                 <label>
-                  Корпус
+                  {t("skin")}
                   <select
                     value={layer.skin ?? "silver"}
                     onChange={(e) =>
@@ -478,20 +502,20 @@ export function LayerInspector({
                       })
                     }
                   >
-                    {Object.entries(skins).map(([key, title]) => (
+                    {Object.entries(skins).map(([key]) => (
                       <option key={key} value={key}>
-                        {title}
+                        {catalog(`skins.${key as keyof typeof skins}`)}
                       </option>
                     ))}
                   </select>
                 </label>
-                {number("Полосы", "bars", 24, 6, 48)}
+                {number(t("bars"), "bars", 24, 6, 48)}
               </div>
             )}
             {layer.kind === "chat" || layer.emoji ? null : layer.kind ===
               "image" ? (
               <label>
-                Вписывание
+                {t("fit")}
                 <select
                   value={layer.fit ?? "contain"}
                   onChange={(e) =>
@@ -501,13 +525,13 @@ export function LayerInspector({
                     })
                   }
                 >
-                  <option value="contain">Целиком</option>
-                  <option value="cover">Заполнить</option>
+                  <option value="contain">{t("contain")}</option>
+                  <option value="cover">{t("cover")}</option>
                 </select>
               </label>
             ) : (
               <label>
-                Цвет объекта
+                {t("objectColor")}
                 <input
                   type="color"
                   value={layer.color}
@@ -516,15 +540,15 @@ export function LayerInspector({
               </label>
             )}
             <div className="prop-grid">
-              {number("Ширина, %", "width", 1, 1)}
-              {number("Высота, %", "height", 1, 1)}
+              {number(t("width"), "width", 1, 1)}
+              {number(t("height"), "height", 1, 1)}
               {(layer.kind === "text" || layer.kind === "icon") &&
-                number("Кегль, %", "size", 7, 1, 30)}
-              {layer.kind === "rect" && number("Скругление, %", "radius")}
-              {layer.kind === "player" && number("Старт, %", "playAt", 20)}
+                number(t("size"), "size", 7, 1, 30)}
+              {layer.kind === "rect" && number(t("radius"), "radius")}
+              {layer.kind === "player" && number(t("playAt"), "playAt", 20)}
               {layer.kind === "text" && (
                 <label>
-                  Шрифт
+                  {t("font")}
                   <select
                     value={layer.font ?? "sans"}
                     onChange={(e) =>
@@ -543,9 +567,9 @@ export function LayerInspector({
               )}
             </div>
             <details>
-              <summary>Анимация</summary>
+              <summary>{t("animation")}</summary>
               <label>
-                Движение
+                {t("motion")}
                 <select
                   value={layer.motion ?? "none"}
                   onChange={(e) =>
@@ -558,15 +582,15 @@ export function LayerInspector({
                 >
                   {Object.entries(motions)
                     .filter(([k]) => k !== "type" || layer.kind === "text")
-                    .map(([key, title]) => (
+                    .map(([key]) => (
                       <option key={key} value={key}>
-                        {title}
+                        {catalog(`motions.${key as keyof typeof motions}`)}
                       </option>
                     ))}
                 </select>
               </label>
               <label>
-                Дополнительное движение
+                {t("extra")}
                 <select
                   value={layer.rhythm ?? "none"}
                   onChange={(e) =>
@@ -577,38 +601,38 @@ export function LayerInspector({
                     })
                   }
                 >
-                  <option value="none">Нет</option>
-                  <option value="bounce">Прыжки</option>
-                  <option value="shake">Дрожание</option>
-                  <option value="glow">Свечение</option>
+                  <option value="none">{t("none")}</option>
+                  <option value="bounce">{t("bounce")}</option>
+                  <option value="shake">{t("shake")}</option>
+                  <option value="glow">{t("glow")}</option>
                 </select>
               </label>
               <div className="prop-grid">
-                {number("Начало, %", "start")}
-                {number("Конец, %", "end", 100)}
+                {number(t("start"), "start")}
+                {number(t("end"), "end", 100)}
 
                 {layer.motion === "move" && (
                   <>
-                    {number("Сдвиг X, %", "dx", 15, -100)}
-                    {number("Сдвиг Y, %", "dy", 0, -100)}
+                    {number(t("dx"), "dx", 15, -100)}
+                    {number(t("dy"), "dy", 0, -100)}
                   </>
                 )}
                 {((layer.motion && layer.motion !== "none") ||
                   (layer.rhythm && layer.rhythm !== "none")) &&
-                  number("Повторы", "repeat", 1, 1, 20)}
+                  number(t("repeat"), "repeat", 1, 1, 20)}
               </div>
               <div className="prop-grid">
                 {edge(true)}
                 {edge(false)}
                 {number(
-                  "Появление, %",
+                  t("fadeIn"),
                   "fadeIn",
                   times.entry,
                   0,
                   100 - times.leave,
                 )}
                 {number(
-                  "Затухание, %",
+                  t("fadeOut"),
                   "fadeOut",
                   times.leave,
                   0,
@@ -617,7 +641,7 @@ export function LayerInspector({
               </div>
               {(times.entry > 0 || times.leave > 0) && (
                 <label>
-                  Плавность переходов
+                  {t("easing")}
                   <select
                     value={transitionCurve(layer)}
                     onChange={(event) =>
@@ -628,9 +652,11 @@ export function LayerInspector({
                       })
                     }
                   >
-                    {Object.entries(transitionCurves).map(([v, name]) => (
+                    {Object.entries(transitionCurves).map(([v]) => (
                       <option key={v} value={v}>
-                        {name}
+                        {catalog(
+                          `transitionCurves.${v as keyof typeof transitionCurves}`,
+                        )}
                       </option>
                     ))}
                   </select>
@@ -638,7 +664,7 @@ export function LayerInspector({
               )}
               {(times.entry > 0 || times.leave > 0) && (
                 <div className="transition-jump">
-                  <small>Показать кадр</small>
+                  <small>{t("jump")}</small>
                   <div>
                     {(["entry", "middle", "leave"] as const).map((part) => (
                       <button
@@ -650,10 +676,10 @@ export function LayerInspector({
                         }
                       >
                         {part === "entry"
-                          ? "Вход"
+                          ? t("entry")
                           : part === "leave"
-                            ? "Выход"
-                            : "Середина"}
+                            ? t("exit")
+                            : t("middle")}
                       </button>
                     ))}
                   </div>
@@ -700,18 +726,15 @@ export function LayerInspector({
                     );
                   }}
                 >
-                  Применить анимацию к группе
+                  {t("applyGroup")}
                 </button>
               )}
-              <small>
-                Начало и конец — в процентах сцены. Вход и выход вместе занимают
-                до 100% времени слоя.
-              </small>
+              <small>{t("timingHelp")}</small>
             </details>
             <details>
-              <summary>Вокруг объекта</summary>
+              <summary>{t("surround")}</summary>
               <label>
-                Эффект вокруг
+                {t("accent")}
                 <select
                   value={layer.accent ?? "none"}
                   onChange={(e) =>
@@ -722,9 +745,9 @@ export function LayerInspector({
                     })
                   }
                 >
-                  {Object.entries(accents).map(([key, title]) => (
+                  {Object.entries(accents).map(([key]) => (
                     <option key={key} value={key}>
-                      {title}
+                      {catalog(`accents.${key as keyof typeof accents}`)}
                     </option>
                   ))}
                 </select>
@@ -732,7 +755,7 @@ export function LayerInspector({
               {layer.accent && layer.accent !== "none" && (
                 <>
                   <label>
-                    Цвет эффекта
+                    {t("effectColor")}
                     <input
                       type="color"
                       value={layer.accentColor ?? "#ffe18b"}
@@ -742,7 +765,7 @@ export function LayerInspector({
                     />
                   </label>
                   <label>
-                    Интенсивность
+                    {t("intensity")}
                     <input
                       type="range"
                       min={0}
@@ -760,7 +783,7 @@ export function LayerInspector({
               layer.kind === "face" ||
               (layer.accent && layer.accent !== "none")) && (
               <label>
-                Скорость деталей · {layer.speed ?? 1}×
+                {t("speed")} · {layer.speed ?? 1}×
                 <input
                   type="range"
                   min={0.25}
@@ -775,7 +798,7 @@ export function LayerInspector({
             )}
             {viewerId && canSavePreset(source) && (
               <details key={layer.id}>
-                <summary>Сохранить как заготовку</summary>
+                <summary>{t("saveAs")}</summary>
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -785,31 +808,35 @@ export function LayerInspector({
                     if (!name) return;
                     storePresets(
                       [...readPresets(storageKey), copyPreset(source, name)],
-                      "Сохранено в этом браузере. Откройте «＋ Объект» → «Мои заготовки».",
+                      "savedPreset",
                     );
                   }}
                 >
                   <label>
-                    Имя заготовки
+                    {t("presetName")}
                     <input
                       name="presetName"
-                      defaultValue={layer.name}
+                      defaultValue={displayLayer(layer, i18n.language)}
                       required
                       maxLength={60}
                       pattern=".*\S.*"
                     />
                   </label>
-                  <button type="submit">Сохранить заготовку</button>
+                  <button type="submit">{t("savePreset")}</button>
                 </form>
               </details>
             )}
             <details>
-              <summary>Положение и слой</summary>
+              <summary>{t("position")}</summary>
               <label>
-                Имя слоя
+                {t("layerName")}
                 <input
                   maxLength={80}
-                  value={layer.name}
+                  value={
+                    layer.name === layerNames[layer.kind]
+                      ? displayLayer(layer, i18n.language)
+                      : layer.name
+                  }
                   onChange={(e) => patch({ name: e.currentTarget.value })}
                 />
               </label>
@@ -828,8 +855,8 @@ export function LayerInspector({
                   axisLimits(layer.height).min,
                   axisLimits(layer.height).max,
                 )}
-                {number("Угол, °", "angle", 0, -360, 360)}
-                {number("Непрозрачность, %", "opacity", 100)}
+                {number(t("angle"), "angle", 0, -360, 360)}
+                {number(t("opacity"), "opacity", 100)}
               </div>
               <div className="timeline-fields">
                 <button
@@ -837,14 +864,14 @@ export function LayerInspector({
                   disabled={index === layers.length - 1}
                   onClick={() => reorder(1)}
                 >
-                  Выше
+                  {t("higher")}
                 </button>
                 <button
                   type="button"
                   disabled={!index}
                   onClick={() => reorder(-1)}
                 >
-                  Ниже
+                  {t("lower")}
                 </button>
               </div>
               {layer.group ? (
@@ -852,11 +879,11 @@ export function LayerInspector({
                   type="button"
                   onClick={() => patch({ group: undefined })}
                 >
-                  Убрать из группы
+                  {t("ungroup")}
                 </button>
               ) : (
                 <label>
-                  Перемещать вместе
+                  {t("together")}
                   <select
                     value=""
                     onChange={(e) => {
@@ -872,12 +899,12 @@ export function LayerInspector({
                       );
                     }}
                   >
-                    <option value="">Выбрать слой…</option>
+                    <option value="">{t("choose")}</option>
                     {layers
                       .filter((l) => l !== source && !l.locked)
                       .map((l) => (
                         <option key={l.id} value={l.id}>
-                          {l.name}
+                          {displayLayer(l, i18n.language)}
                         </option>
                       ))}
                   </select>
@@ -900,7 +927,7 @@ export function LayerInspector({
                   select(copy.id);
                 }}
               >
-                Дублировать
+                {t("duplicate")}
               </button>
               <button
                 className="danger"
@@ -910,7 +937,7 @@ export function LayerInspector({
                   select();
                 }}
               >
-                Удалить объект
+                {t("deleteObject")}
               </button>
             </div>
           </fieldset>

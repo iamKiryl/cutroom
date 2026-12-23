@@ -7,6 +7,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
+import { LanguagePicker } from "../i18n/LanguagePicker";
 import { ApiError, api, errorMessage, json, useResource } from "./api";
 import { Link, navigate, Skeleton, useDraftGuard } from "./navigation";
 import { ProjectChat } from "./ProjectChat";
@@ -24,53 +26,49 @@ function ProjectEditor({
   project: Workspace;
   update: () => Promise<void>;
 }) {
+  const { t } = useTranslation("common");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [status, setStatus] = useState("");
+  const [error, setError] = useState<Error>();
+  const [status, setStatus] = useState(false);
   const path = `/workspace/${project.id}`;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     setBusy(true);
-    setStatus("");
-    setError("");
+    setStatus(false);
+    setError(undefined);
     try {
       await api(path, json("PATCH", { title: data.get("title") }));
       await update();
-      setStatus("Название сохранено.");
+      setStatus(true);
     } catch (error) {
-      setError(errorMessage(error));
+      setError(error instanceof Error ? error : new Error());
     } finally {
       setBusy(false);
     }
   }
 
   async function deleteProject() {
-    if (
-      !window.confirm(
-        `Удалить проект «${project.title}», его материалы, ролики и историю?`,
-      )
-    )
-      return;
+    if (!window.confirm(t("confirmDelete", { title: project.title }))) return;
     setBusy(true);
-    setStatus("");
-    setError("");
+    setStatus(false);
+    setError(undefined);
     try {
       await api(path, { method: "DELETE" });
       navigate("/?filter=mine", true);
     } catch (error) {
-      setError(errorMessage(error));
+      setError(error instanceof Error ? error : new Error());
       setBusy(false);
     }
   }
 
   return (
     <section className="panel workspace">
-      <h2>Редактирование проекта</h2>
+      <h2>{t("editProject")}</h2>
       <form className="editor" onSubmit={submit}>
         <label>
-          Название проекта
+          {t("title")}
           <input
             name="title"
             defaultValue={project.title}
@@ -79,7 +77,7 @@ function ProjectEditor({
           />
         </label>
         <button type="submit" disabled={busy}>
-          Сохранить название
+          {t("saveTitle")}
         </button>
       </form>
       {project.preview !== "audio-player" && (
@@ -93,11 +91,11 @@ function ProjectEditor({
           }
           onClick={deleteProject}
         >
-          Удалить проект
+          {t("deleteProject")}
         </button>
       )}
-      {error && <p role="alert">{error}</p>}
-      {status && <p role="status">{status}</p>}
+      {error && <p role="alert">{errorMessage(error)}</p>}
+      {status && <p role="status">{t("saved")}</p>}
     </section>
   );
 }
@@ -109,6 +107,7 @@ export function ProjectPage({
   id: string;
   viewer: Viewer | null;
 }) {
+  const { t } = useTranslation("common");
   const revisionRequest = useRef<{ submissionId: string; baseId: string }>(
     null,
   );
@@ -122,13 +121,15 @@ export function ProjectPage({
     objectId: string;
     name: string;
   }>();
-  const [panel, setPanel] = useState("Свойства");
+  const [panel, setPanel] = useState<
+    "properties" | "chat" | "materials" | "versions" | "project" | ""
+  >("properties");
   const [viewing, setViewing] = useState(false);
   const [manualProjectId, setManualProjectId] = useState<string>();
   const [hasUnsavedEdit, setHasUnsavedEdit] = useState(false);
   useDraftGuard(hasUnsavedEdit);
   const [updated, setUpdated] = useState<Workspace>();
-  const [shareStatus, setShareStatus] = useState("");
+  const [shareStatus, setShareStatus] = useState(false);
   const [showLink, setShowLink] = useState(false);
   const load = useCallback(
     async (signal: AbortSignal) => {
@@ -175,7 +176,7 @@ export function ProjectPage({
   const pending = editing?.attempts.at(-1)?.status === "pending";
   const exporting = editing?.exports.some(({ status }) => status === "pending");
   const working = pending || exporting;
-  const [pollError, setPollError] = useState("");
+  const [pollError, setPollError] = useState(false);
 
   useEffect(() => {
     const request = revisionRequest.current;
@@ -196,7 +197,7 @@ export function ProjectPage({
     const timer = window.setInterval(async () => {
       try {
         await refresh(controller.signal);
-        if (!controller.signal.aborted) setPollError("");
+        if (!controller.signal.aborted) setPollError(false);
       } catch (error) {
         if (!controller.signal.aborted) {
           if (
@@ -207,7 +208,7 @@ export function ProjectPage({
             setUpdated(undefined);
             retry();
           } else {
-            setPollError("Не удалось обновить статус. Повторяем запрос…");
+            setPollError(true);
           }
         }
       }
@@ -222,20 +223,20 @@ export function ProjectPage({
   const hasEditor = !!version || manualProjectId === editing?.id;
   const historical = !!version && version.id !== editing?.video?.id;
   const sections = [
-    ...(hasEditor && !historical ? ["Свойства"] : []),
-    "Чат",
-    "Материалы",
-    ...(version ? ["Версии и экспорт"] : []),
-    "Проект",
-  ];
+    ...(hasEditor && !historical ? ["properties" as const] : []),
+    "chat",
+    "materials",
+    ...(version ? ["versions" as const] : []),
+    "project",
+  ] as const;
   const activePanel =
     panel === "" && hasEditor
       ? ""
-      : sections.includes(panel)
+      : sections.some((name) => name === panel)
         ? panel
         : historical
-          ? "Версии и экспорт"
-          : "Чат";
+          ? "versions"
+          : "chat";
   useEffect(() => {
     if (!hasUnsavedEdit) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -248,7 +249,7 @@ export function ProjectPage({
   async function copy() {
     try {
       await navigator.clipboard.writeText(shareUrl);
-      setShareStatus("Ссылка скопирована.");
+      setShareStatus(true);
     } catch {
       setShowLink(true);
     }
@@ -258,7 +259,7 @@ export function ProjectPage({
     <main className={studio ? "studio" : "shell"} data-viewing={viewing}>
       {studio && (
         <header className="studio-bar">
-          <Link href="/" className="brand" aria-label="Cutroom · Все проекты">
+          <Link href="/" className="brand" aria-label={t("projectsLink")}>
             Cutroom
           </Link>
           <h1>{project?.title}</h1>
@@ -269,29 +270,30 @@ export function ProjectPage({
                 aria-pressed={!viewing}
                 onClick={() => setViewing(false)}
               >
-                Монтаж
+                {t("edit")}
               </button>
               <button
                 type="button"
                 aria-pressed={viewing}
                 onClick={() => setViewing(true)}
               >
-                Просмотр
+                {t("preview")}
               </button>
             </div>
           )}
+          <LanguagePicker />
         </header>
       )}
       {!studio && (
         <Link className="back" href="/">
-          ← Все проекты
+          ← {t("back")}
         </Link>
       )}
       {error && (
         <p role="alert">
-          {error}{" "}
+          {errorMessage(error)}{" "}
           <button type="button" onClick={retry}>
-            Повторить
+            {t("retry")}
           </button>
         </p>
       )}
@@ -307,14 +309,14 @@ export function ProjectPage({
                 </div>
                 {project.preview && (
                   <button type="button" onClick={copy}>
-                    Скопировать ссылку
+                    {t("copy")}
                   </button>
                 )}
               </div>
-              {shareStatus && <p role="status">{shareStatus}</p>}
+              {shareStatus && <p role="status">{t("copied")}</p>}
               {showLink && (
                 <label>
-                  Ссылка на видео
+                  {t("link")}
                   <input
                     readOnly
                     value={shareUrl}
@@ -325,7 +327,7 @@ export function ProjectPage({
             </>
           )}
           {studio && !viewing && (
-            <nav className="studio-tabs" aria-label="Панели редактора">
+            <nav className="studio-tabs" aria-label={t("panels")}>
               {sections.map((name) => (
                 <button
                   type="button"
@@ -335,7 +337,7 @@ export function ProjectPage({
                     setPanel(name === activePanel && hasEditor ? "" : name)
                   }
                 >
-                  {name}
+                  {t(name)}
                 </button>
               ))}
             </nav>
@@ -354,7 +356,7 @@ export function ProjectPage({
                   key={editorKey}
                   viewing={viewing}
                   onFocusLayer={setFocus}
-                  showProperties={() => setPanel("Свойства")}
+                  showProperties={() => setPanel("properties")}
                   viewerId={viewer?.id}
                   projectId={editing.id}
                   video={version}
@@ -385,7 +387,7 @@ export function ProjectPage({
               </div>
             ) : (
               <section className="panel empty-preview">
-                <h2>Видео ещё не создано</h2>
+                <h2>{t("noVideo")}</h2>
                 {editing && (
                   <div className="timeline-fields">
                     <button
@@ -393,10 +395,10 @@ export function ProjectPage({
                       disabled={pending}
                       onClick={() => {
                         setManualProjectId(editing.id);
-                        setPanel("Свойства");
+                        setPanel("properties");
                       }}
                     >
-                      Собрать вручную
+                      {t("manual")}
                     </button>
                   </div>
                 )}
@@ -407,10 +409,10 @@ export function ProjectPage({
                 className="project-tools"
                 hidden={
                   studio &&
-                  (viewing || activePanel === "Свойства" || !activePanel)
+                  (viewing || activePanel === "properties" || !activePanel)
                 }
               >
-                <div hidden={studio && activePanel !== "Версии и экспорт"}>
+                <div hidden={studio && activePanel !== "versions"}>
                   {version && !demo && (
                     <ProjectVersions
                       project={editing}
@@ -421,20 +423,20 @@ export function ProjectPage({
                     />
                   )}
                 </div>
-                <div hidden={studio && activePanel !== "Проект"}>
+                <div hidden={studio && activePanel !== "project"}>
                   <ProjectEditor project={editing} update={refresh} />
                   {project.preview && (
                     <button type="button" onClick={copy}>
-                      Скопировать ссылку
+                      {t("copy")}
                     </button>
                   )}
-                  {shareStatus && <p role="status">{shareStatus}</p>}
+                  {shareStatus && <p role="status">{t("copied")}</p>}
                   {showLink && <input readOnly value={shareUrl} />}
                 </div>
-                <div hidden={studio && activePanel !== "Материалы"}>
+                <div hidden={studio && activePanel !== "materials"}>
                   <ProjectMaterials project={editing} refresh={refresh} />
                 </div>
-                <div hidden={activePanel !== "Чат"}>
+                <div hidden={activePanel !== "chat"}>
                   {!demo && (
                     <ProjectChat
                       focus={focus}
@@ -449,7 +451,7 @@ export function ProjectPage({
                     />
                   )}
                 </div>
-                {working && pollError && <p role="alert">{pollError}</p>}
+                {working && pollError && <p role="alert">{t("poll")}</p>}
               </div>
             )}
           </div>

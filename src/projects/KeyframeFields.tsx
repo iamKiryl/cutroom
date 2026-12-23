@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import {
   frameOf,
   keyLimit,
@@ -23,6 +24,7 @@ export function KeyframeFields({
   seek: (n: number) => void;
   save: (layer: Layer) => void;
 }) {
+  const { t } = useTranslation("editor");
   const points = layer.keys ?? [];
   const exact = points.find((k) => k.at === at);
   const time = (n: number) => (n / projectVideo.fps).toFixed(2);
@@ -32,12 +34,13 @@ export function KeyframeFields({
   return (
     <details className="key-editor">
       <summary>
-        Ключевые кадры{points.length ? ` · ${points.length}` : ""}
+        {t("keys")}
+        {points.length ? ` · ${points.length}` : ""}
       </summary>
       <div className="key-controls">
         <button
           type="button"
-          aria-label="Предыдущий ключевой кадр"
+          aria-label={t("prevKey")}
           disabled={!previous}
           onClick={() => previous && jump(previous.at)}
         >
@@ -54,11 +57,11 @@ export function KeyframeFields({
             )
           }
         >
-          {exact ? "◆ Удалить" : "◇ Добавить"} · {time(frame)} с
+          {exact ? t("deleteKey") : t("addKey")} · {time(frame)} {t("seconds")}
         </button>
         <button
           type="button"
-          aria-label="Следующий ключевой кадр"
+          aria-label={t("nextKey")}
           disabled={!next}
           onClick={() => next && jump(next.at)}
         >
@@ -75,7 +78,7 @@ export function KeyframeFields({
                   type="button"
                   key={k.at}
                   aria-pressed={k === exact}
-                  aria-label={`Кадр ${label} с`}
+                  aria-label={t("keyAt", { time: label })}
                   onClick={() => jump(k.at)}
                 >
                   {k.emoji ?? "◆"} {label}
@@ -85,7 +88,7 @@ export function KeyframeFields({
           </div>
           {points.length > 1 && (
             <label>
-              Между кадрами
+              {t("between")}
               <select
                 value={layer.keyCurve ?? "linear"}
                 onChange={(e) =>
@@ -97,8 +100,8 @@ export function KeyframeFields({
                   })
                 }
               >
-                <option value="linear">Равномерно</option>
-                <option value="smooth">Плавно</option>
+                <option value="linear">{t("linear")}</option>
+                <option value="smooth">{t("smooth")}</option>
               </select>
             </label>
           )}
@@ -106,17 +109,17 @@ export function KeyframeFields({
       )}
       <small>
         {points.length >= keyLimit
-          ? "Лимит 32 кадра. Чтобы добавить новый, удалите один из отмеченных."
+          ? t("limit")
           : points.length
-            ? "Перемотайте и измените объект. Положение, размер, цвет, угол, прозрачность и эмоция запишутся автоматически."
-            : "Добавьте первый кадр. Затем перемотайте и переместите объект или измените его свойства."}
+            ? t("record")
+            : t("first")}
       </small>
       {points.length > 1 && (
         <button
           type="button"
           onClick={() => save({ ...sample(layer, at), keys: undefined })}
         >
-          Оставить только текущее состояние
+          {t("keep")}
         </button>
       )}
     </details>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { api, errorMessage } from "./api";
 import type { Material, Workspace } from "./types";
 
@@ -19,6 +20,7 @@ function MaterialPreview({
   material: Material;
   close: () => void;
 }) {
+  const { t } = useTranslation("editor");
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
@@ -33,7 +35,7 @@ function MaterialPreview({
       <div className="page-heading">
         <strong>{material.name}</strong>
         <button type="button" onClick={() => dialog.current?.close()}>
-          Закрыть
+          {t("close")}
         </button>
       </div>
       <img src={material.url} alt={material.name} />
@@ -48,16 +50,17 @@ export function ProjectMaterials({
   project: Workspace;
   refresh: () => Promise<void>;
 }) {
+  const { t } = useTranslation("editor");
   const [files, setFiles] = useState<File[]>([]);
   const [preview, setPreview] = useState<Material>();
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const [message, setMessage] = useState<"uploaded" | "removed">();
+  const [error, setError] = useState<Error | "selectFiles">();
   const path = `/workspace/${project.id}/materials`;
 
   function select(next: File[]) {
     if (!next.length || busy) return;
-    setMessage("");
+    setMessage(undefined);
     if (
       next.length > 2 ||
       next.some(
@@ -67,52 +70,54 @@ export function ProjectMaterials({
             !/\.(png|jpe?g|webp)$/i.test(file.name)),
       )
     ) {
-      setError("Выберите до двух PNG, JPEG или WebP до 10 МБ каждый.");
+      setError("selectFiles");
       return;
     }
-    setError("");
+    setError(undefined);
     setFiles(next);
   }
 
   async function upload() {
     setBusy(true);
-    setMessage("");
-    setError("");
+    setMessage(undefined);
+    setError(undefined);
     try {
       const body = new FormData();
       for (const file of files) body.append("images", file);
       await api(path, { method: "POST", body });
       setFiles([]);
       await refresh();
-      setMessage("Изображения загружены.");
+      setMessage("uploaded");
     } catch (error) {
-      setError(errorMessage(error));
+      setError(error instanceof Error ? error : new Error());
     } finally {
       setBusy(false);
     }
   }
 
   async function remove(material: Material) {
-    if (!window.confirm(`Удалить изображение «${material.name}»?`)) return;
+    if (!window.confirm(t("removeImage", { name: material.name }))) return;
     setBusy(true);
-    setMessage("");
-    setError("");
+    setMessage(undefined);
+    setError(undefined);
     try {
       await api(`${path}/${material.id}`, { method: "DELETE" });
       await refresh();
-      setMessage("Изображение удалено.");
+      setMessage("removed");
     } catch (error) {
-      setError(errorMessage(error));
+      setError(error instanceof Error ? error : new Error());
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section className="panel workspace" aria-label="Материалы">
+    <section className="panel workspace" aria-label={t("assets")}>
       <div className="page-heading">
-        <h2>Материалы</h2>
-        <span className="muted">Загружено: {project.materials.length}</span>
+        <h2>{t("assets")}</h2>
+        <span className="muted">
+          {t("total")} · {project.materials.length}
+        </span>
       </div>
       <label
         className="material-drop"
@@ -122,7 +127,7 @@ export function ProjectMaterials({
           select(Array.from(event.dataTransfer.files));
         }}
       >
-        Добавить изображения
+        {t("addImages")}
         <input
           type="file"
           name="images"
@@ -134,13 +139,11 @@ export function ProjectMaterials({
             event.currentTarget.value = "";
           }}
         />
-        <span className="muted">
-          Перетащите сюда до двух файлов PNG, JPEG или WebP, до 10 МБ каждый.
-        </span>
+        <span className="muted">{t("drop")}</span>
       </label>
       {files.length > 0 && (
         <>
-          <ul className="materials" aria-label="Готовы к загрузке">
+          <ul className="materials" aria-label={t("ready")}>
             {files.map((file, index) => (
               <li key={`${file.name}-${file.size}-${file.lastModified}`}>
                 <PendingImage file={file} />
@@ -154,7 +157,7 @@ export function ProjectMaterials({
                     )
                   }
                 >
-                  Убрать из загрузки
+                  {t("removeUpload")}
                 </button>
               </li>
             ))}
@@ -165,39 +168,41 @@ export function ProjectMaterials({
             onClick={upload}
             disabled={busy}
           >
-            Загрузить {files.length === 1 ? "изображение" : "изображения"}
+            {files.length === 1 ? t("uploadOne") : t("uploadTwo")}
           </button>
         </>
       )}
-      {error && <p role="alert">{error}</p>}
-      {message && <p role="status">{message}</p>}
+      {error && (
+        <p role="alert">
+          {error === "selectFiles" ? t(error) : errorMessage(error)}
+        </p>
+      )}
+      {message && <p role="status">{t(message)}</p>}
       {project.materials.length > 0 && (
-        <ul className="materials" aria-label="Загруженные изображения">
+        <ul className="materials" aria-label={t("uploadedFiles")}>
           {project.materials.map((material) => (
             <li key={material.id}>
               <button
                 type="button"
                 className="material-card"
                 onClick={() => setPreview(material)}
-                aria-label={`Смотреть ${material.name}`}
+                aria-label={t("view", { name: material.name })}
               >
                 <img src={material.url} alt="" />
                 <span>{material.name}</span>
               </button>
               {material.usage ? (
                 <small className="muted">
-                  {material.usage === "saved"
-                    ? "Используется в сохранённом ролике"
-                    : "Используется при генерации"}
+                  {material.usage === "saved" ? t("used") : t("generating")}
                 </small>
               ) : (
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => remove(material)}
-                  aria-label={`Удалить ${material.name}`}
+                  aria-label={t("deleteFile", { name: material.name })}
                 >
-                  Удалить
+                  {t("delete")}
                 </button>
               )}
             </li>
