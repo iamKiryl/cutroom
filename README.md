@@ -1,112 +1,158 @@
 # Cutroom
 
-Галерея опубликованных видеопроектов и рабочие страницы с материалами. Audio Player — демопроект с беззвучным вертикальным роликом. В черновике можно отправить бриф и собрать первый ролик из двух изображений.
+Cutroom is a local video editor for short demos, product walkthroughs, and animated conversations. Start with a blank canvas or screenshots, animate individual layers, and export an MP4. The editor uses React and Remotion for preview and rendering, with a Node.js API and SQLite for project history.
 
-## Локальный запуск
+**No AI key is required for manual editing, export, or tests.** The optional Gemini assistant uses Cutroom’s MCP tools to turn a brief into scenes or revise an existing video.
 
-Используйте Node.js 22.23.2 и npm 12.0.2. Выполните `npm ci` и `npm run dev`, затем откройте http://127.0.0.1:5173. Одна команда запускает Vite и локальный API. Чтобы проверить вход, создайте учётные записи из того же каталога. Роль `user` используется по умолчанию.
+[Quick start](#quick-start) · [First video](#make-your-first-video) · [Video assistant](#optional-gemini-assistant) · [Export](#versions-export-and-publishing) · [Development](#development)
 
-В примере для zsh пароль вводится скрыто и передаётся через stdin.
+## Quick start
+
+Use Node.js **22.23.2** and npm **12.0.2**. From the repository root, run
+
+```sh
+npm ci
+npm run dev
+```
+
+Open [Cutroom on port 5173](http://127.0.0.1:5173). One command starts Vite and the local API. You can play the silent, vertical **Audio Player** demo without signing in.
+
+### Create a local account
+
+Open a second terminal in the same directory. This zsh helper reads a password without displaying it and passes it to the account command through standard input. Use 12–256 characters.
 
 ```zsh
 cutroom_add_user() {
   local cutroom_password
-  read -rs 'cutroom_password?Пароль (от 12 символов): ' || return
+  read -rs 'cutroom_password?Password (12–256 characters) ' || return
   printf '\n'
   printf '%s\n' "$cutroom_password" | npm run user:add -- "$@"
 }
 
-cutroom_add_user owner@example.test "Автор"
-cutroom_add_user visitor@example.test "Посетитель"
-cutroom_add_user admin@example.test "Администратор" admin
+cutroom_add_user owner@example.test "Creator"
 ```
 
-Учётные записи и материалы сохраняются между запусками в `data/cutroom.sqlite`.
+Sign in with the email and password you just chose. The default role is `user`. To test permissions, create two more accounts in the same zsh session.
 
-## Личная технодемка с Gemini Free
+```zsh
+cutroom_add_user visitor@example.test "Visitor"
+cutroom_add_user admin@example.test "Administrator" admin
+```
 
-1. Создайте ключ в [Google AI Studio](https://aistudio.google.com/api-keys) для проекта на бесплатном уровне без включённого биллинга.
-2. В корне Cutroom создайте игнорируемый Git файл `.env.local` со строкой `GEMINI_API_KEY=ваш_ключ`. Этого достаточно для локального запуска. Если копируете `.env.example`, оставьте локальный путь `data/cutroom.sqlite`. Перезапустите `npm run dev`. По умолчанию используется `gemini-3.5-flash-lite`. Для ручной смены совместимой модели задайте `GEMINI_MODEL` в том же файле. Тариф меняется в Google AI Studio.
-3. Войдите, создайте черновик, загрузите два тестовых изображения и отметьте их в чате. Например, напишите «Сначала покажи телефон и подсвети кнопку Next, затем покажи экран ноутбука. Всего 10 секунд». Бриф и выбранные изображения отправляются Google.
-4. Когда ролик готов, запустите его и проверьте оба изображения и подсветку. Обновите страницу и проверьте, что чат и Player сохранились. Если квота исчерпана, чат покажет ошибку и предложит повторить попытку.
+## Make your first video
 
-Бесплатный режим предназначен для личного запуска на localhost. Для локальных тестов ключ не нужен.
+1. Select **New project**, give it a name, and choose **Create manually**.
+2. On the blank canvas, choose **Emoji** from the block library. Use **Choose emoji** to pick a symbol or paste one from your keyboard.
+3. At the start of the scene, open **Keyframes** and choose **Add**. Move the playhead forward, then drag the emoji to another position. Cutroom records the next keyframe automatically.
+4. Open **Audio**, select **Neon**, and set the tempo to 120 BPM. Enable **Sync to beat** and choose **Bounce** for the selected layer.
+5. Play the scene, select **Save changes**, then open **Versions & export** and choose **Export MP4**.
 
-## Материалы и ручной монтаж
+The editor supports portrait (9:16), landscape (16:9), and square (1:1) projects.
 
-- Добавьте файлы через выбор или перетаскивание. Перед загрузкой можно убрать лишний файл из очереди. Нажатие на миниатюру открывает крупный просмотр. Файлы, используемые в генерации или сохранённом ролике, защищены от удаления.
-- Введите `/` в поле брифа или откройте «Что можно попросить», чтобы выбрать эффект. Например, `/печ` найдёт печать, а `/кур` покажет действия с курсором. Стрелки и Enter выбирают подсказку, Esc закрывает список. В бриф вставляется только название эффекта. Для нового монтажа с теми же материалами используйте «Создать новый ролик». Пока он создаётся, предыдущий ролик доступен.
-- На таймлайне нажмите «Добавить эффект», чтобы вставить действие у текущего кадра. Перетащите тело блока эффекта, чтобы сдвинуть его, или потяните за ручку, чтобы изменить начало либо конец. Блоки сцен можно переставлять и обрезать до границ включённых эффектов. Доступны покадровый шаг, привязка к указателю, отмена и повтор.
-- Чтобы оформить печать, выберите блок «Печать» на шкале. Укажите область поля, выберите шрифт, размер и цвет текста. Режим «Из изображения» подбирает заливку по внутреннему краю области и закрывает плейсхолдер. «Взять цвет с кадра» позволяет выбрать любой пиксель оригинала, Esc отменяет выбор. Для поля с текстурой доступен прозрачный фон. Ручные правки выполняются локально.
-- Чтобы задать маршрут, выберите сцену и нажмите «Добавить ведение курсора». Поставьте от двух до восьми точек на кадре, перетащите точки, если нужно поправить линию, выберите цвет и сохраните монтаж. Если курсор должен кликнуть, задайте клик отдельным эффектом в брифе.
-- Удаление в настройках черновика удаляет весь проект вместе с материалами, роликами и историей после подтверждения.
+## Editing
 
-## Версии, экспорт и публикация
+### Screenshots and effects
 
-1. Нажмите «Сохранить монтаж», чтобы добавить версию в историю. Любую версию можно посмотреть в Player и сделать основой новой. В чате выберите «Доработать выбранную версию», чтобы бот получил её план и изображения.
-2. В панели «Версии» нажмите «Экспортировать MP4». После рендера доступно скачивание MP4/H.264. Обложка берётся из кадра 0. При первом запуске Remotion может скачать Chrome Headless Shell. Файлы версий сохраняются в `data/exports`. При переносе локальных данных перенесите и этот каталог.
-3. Нажмите «Опубликовать версию» и откройте ссылку из заголовка в приватном окне. Гость увидит опубликованный ролик и обложку. Чтобы заменить видео по той же ссылке, опубликуйте другую готовую версию.
+In **Assets**, select or drop up to two PNG, JPEG, or WebP images per upload, up to 10 MB each. Remove unwanted files from the queue before uploading. Select a thumbnail to inspect it. Cutroom prevents deletion of images used in saved videos or active generation requests.
 
-## Приёмка в браузере
+- **Timeline** — Add an effect at the playhead. Drag its body to move it or its handles to trim it. Reorder scenes and trim them up to the boundaries of enabled effects. Use frame stepping, snapping, undo, and redo for precise edits.
+- **Typing** — Select a field on the image and set the font, size, and text color. **From image** samples the field’s inner edge to cover placeholder text. Use **Pick color from frame** for a specific pixel or a transparent background for textured fields. Escape cancels the picker.
+- **Cursor path** — Place two to eight points on the frame, drag them to adjust the path, and choose a color. Add a separate **Cursor click** effect where needed.
 
-1. Без входа откройте «Audio Player · демо», запустите Player и скопируйте ссылку. Откройте её в другом профиле или приватном окне.
-2. Войдите как автор. Создайте проект, загрузите два PNG, JPEG или WebP. Обновите страницу, вернитесь на главную и выберите «Мои». Откройте проект и проверьте оба материала и сообщение «Видео ещё не создано». Скопируйте адрес проекта из строки браузера.
-3. Войдите как посетитель в отдельном окне. Убедитесь, что демо доступно, а адрес черновика показывает «Проект не найден». Проверку запрета на прямое изменение выполняет также тест API.
-4. Войдите как администратор и откройте адрес черновика. Измените название, сохраните и обновите страницу.
+### Layers and keyframes
 
-## Локальная сборка
+Open **Properties → ＋ Object** to add text, shapes, images, a retro player, a vinyl record, emoji, or conversations. On an empty canvas the library opens automatically. Hover over a block to preview its animation.
 
-Выполните `npm run build`, затем `npm start`. По умолчанию собранное приложение и API доступны на http://127.0.0.1:4173. Staging отложен. Тестовый ключ хранится в локальной конфигурации. CI проверяет запросы с подменой ответа Gemini. Для резервной копии используйте средства SQLite или остановите процесс перед копированием БД.
+Each layer supports up to 32 keyframes. Position, size, rotation, color, and opacity can change linearly or smoothly. Emoji and facial expressions switch at the marked frame. Keyframe timing is relative to the layer duration. Before the first and after the last keyframe, the layer holds the nearest recorded state.
 
-## Проверки
+Choose one of eight illustrated expressions or use a system emoji. Combined emoji such as 👩🏽‍🚀 count as one symbol. Illustrated faces can be recolored. System emoji may look different across preview and rendering environments.
 
-- `npm test` проверяет монтажный план, доступ по ролям, сохранение материалов, публичный контракт API, миграцию и неизменность версий, создание и правки через MCP с подменой ответа Gemini, а также повтор и публикацию экспорта.
-- `npm run lint` проверяет оформление и правила Biome.
-- `npm run build` проверяет типы и собирает frontend.
-- `npm run still` экспортирует кадр 0 демо в `out/audio-player-frame-000.png`. Порядок сцен задаётся в `src/video/edit-plan.ts`. Чтобы обновить обложку галереи после изменений композиции, уменьшите экспорт до 500 пикселей по высоте и сохраните в `public/audio-player-cover.png`.
+### Conversations
 
-## Блоки и переписка
-
-В графической сцене откройте «Свойства» → «＋ Объект». На пустом холсте библиотека видна сразу. Наведите указатель на карточку для просмотра анимации. Выберите «Переписка» и замените пример диалогом.
+Choose **Conversation** and enter one message per line.
 
 ```text
-Я: Ты уже здесь? 👋
-Мира: Подхожу к сцене
-Я: Вижу тебя!
+Me: Are you here yet? 👋
+Mira: Almost at the stage
+Me: I see you!
 ```
 
-Первый участник по умолчанию справа. Можно поменять стороны, цвета и оформление, отключить индикатор печати и движение эмоджи. Поддерживаются два участника, до 60 реплик, 400 символов на реплику и 4000 на диалог. Пустые строки пропускаются. Слой воспроизводит весь диалог за отведённое время. В «Темп» кнопка «Подобрать по тексту» изменяет длительность всей сцены с учётом времени слоя.
+The first speaker starts on the right. You can swap sides, change colors and themes, or disable the typing indicator and emoji animation. A conversation supports two speakers, up to 60 messages, 400 characters per message, and 4,000 characters in total. Blank lines are ignored.
 
-«Сохранить как заготовку» сохраняет блок в текущем браузере для этого аккаунта. Чтобы перенести его, откройте «Мои заготовки» и скачайте JSON. В другом проекте нажмите «Импортировать блок» и выберите сохранённую карточку для вставки независимой копии. Формат версии 1 поддерживает переписку, плеер, смайлик и пластинку. Лимит файла 64 КБ. Файл содержит текст сообщений, проверьте его перед отправкой другим людям.
+The conversation plays within the layer’s time span. **Fit to text** adjusts the entire scene duration to fit the messages. **Chat status language** controls the status text in the rendered conversation independently of the editor language.
 
-## Эмодзи и ключевые кадры
+### Reusable presets and components
 
-В графической сцене добавьте «Смайлик». В «Выражении» есть восемь рисованных эмоций. Откройте «Выбрать эмодзи» для палитры или вставьте один символ с клавиатуры. Сочетания вроде 👩🏽‍🚀 считаются одним символом. Вид эмодзи зависит от шрифта системы, на которой идёт просмотр или экспорт. Перекрашивать можно рисованные лица.
+Both libraries are stored in the current browser for the signed-in account. Download a JSON file to transfer an item to another browser. Review the file before sharing it because it can contain your text and messages.
 
-На первом нужном кадре откройте «Ключевые кадры» и нажмите «Добавить». Перемотайте и передвиньте слой или измените его свойства. Следующая точка создастся автоматически. Размеры, положение, поворот, цвет и прозрачность меняются равномерно или плавно. Эмодзи и выражение переключаются в момент отметки. Время каждой из 32 возможных точек привязано к длительности слоя. До первой и после последней точки сохраняется ближайшее состояние.
+| Library       | What it stores                                             | Import action    | File limit |
+| ------------- | ---------------------------------------------------------- | ---------------- | ---------- |
+| My presets    | One conversation, retro player, emoji, or vinyl record     | Import block     | 64 KB      |
+| My components | Two or more layers with their layout, order, and animation | Import component | 512 KB     |
 
-Для прыжков, дрожания или свечения выберите «Дополнительное движение». Оно сочетается с основным движением, входом и выходом.
+Use **Save as preset** for a single supported block. To build a component, choose **＋ Object → Create component**, name it, and select at least two visible, unlocked layers. Project images are excluded. Eligible layers in a selected group are preselected.
 
-## Свои компоненты
+Choose which text and color fields can be changed when inserting the component. Open **My components** to preview it using the current scene’s format and duration. Changing a color overrides that layer’s color across all its keyframes.
 
-В «＋ Объект» откройте «Создать компонент». Дайте ему имя, выберите хотя бы два видимых незаблокированных слоя и отметьте поля текста и цвета, которые хотите менять при вставке. Слои с изображениями проекта не поддерживаются. Для выбранной группы доступные слои отмечаются автоматически.
+Each insertion is an independent group. Use **Edit → Save changes** to update the library copy for future insertions. To change the layout or layer selection, edit the group on the canvas and save a new component. Removing a library item leaves existing scenes intact. Imported components with matching names receive a numbered suffix.
 
-Компонент доступен в «Мои компоненты» в том же браузере под той же учётной записью. При вставке сохраняются положение, порядок и анимация слоёв. Если выбрать новый цвет, он заменит цвет во всех ключевых кадрах соответствующего слоя. Вставленная группа редактируется независимо. Удаление компонента из библиотеки не меняет готовые сцены.
+### Audio and rhythm
 
-Откройте сохранённый компонент, чтобы посмотреть анимацию в формате и длительности текущей сцены. Поля под превью меняют только будущую вставку. Чтобы записать текущие значения в библиотеку, нажмите «Изменить», настройте название, текст, цвет и доступные поля, затем нажмите «Сохранить изменения». Для другой расстановки или состава слоёв создайте новый компонент из отредактированной группы.
+Choose **Neon** or **Drums** in **Audio**, enter a tempo from 60 to 200 BPM, and press Enter. One built-in track spans the entire video, up to five minutes. Select a beat marker to seek to the nearest frame.
 
-«Скачать» выгружает сохранённую версию в файл `*.component.cutroom.json` размером до 512 КБ. Чтобы добавить его в другой браузер, откройте «＋ Объект» → «Импортировать компонент». Совпадающие имена получают номер. Файлы одиночных заготовок по-прежнему открываются через «Импортировать блок».
+**Sync to beat** applies to bounce, shake, and glow across scenes. Disable it to use each layer’s repeat settings. These effects can run alongside the main motion and entrance or exit transitions. Setting volume to 0% keeps beat synchronization and exports a silent MP4. **No music** also removes the beat grid. Custom music uploads are not yet supported.
 
-## Аудио и ритм
+## Optional Gemini assistant
 
-В свойствах сцены откройте «♫ Аудио». Выберите «Неон» или «Ударные», задайте темп от 60 до 200 BPM и подтвердите клавишей Enter. Одна дорожка звучит от начала до конца ролика длительностью до пяти минут. Нажатие на отметку удара перемещает курсор на ближайший видеокадр.
+1. Create a key in [Google AI Studio](https://aistudio.google.com/api-keys). Check the project’s billing and quota settings before use.
+2. Create a Git-ignored `.env.local` in the repository root. Add the following line with your own key and restart `npm run dev`.
 
-Выберите слой и в разделе аудио задайте прыжки, свечение или дрожание. Переключатель «Движение в такт» управляет этими эффектами во всех сценах. Когда он выключен, эффекты снова используют собственные повторы. Громкость 0% сохраняет синхронизацию без звука и даёт MP4 без аудиодорожки. «Без музыки» убирает также сетку ударов. Пока доступны только встроенные ритмы.
+   ```dotenv
+   GEMINI_API_KEY=your_api_key_here
+   ```
 
-## Язык интерфейса
+3. Open **Chat** in a project. Choose **No images** for a graphic video or **Two images** for a screenshot walkthrough. For example, try “Show the phone screen first and highlight Next. Then switch to the laptop screen. Keep the video to ten seconds.”
+4. Play the result and reload the project to check the saved video and request history. Use **Edit selected version** to revise it or **Create a new video** to start over. The previous video stays available during generation.
 
-Переключатель EN/RU находится в шапке. При первом открытии используется первый поддерживаемый язык из списка браузера, по умолчанию английский. Явный выбор сохраняется в этом браузере. Переключение не меняет язык содержимого видео. Локализация выполняется поэтапно, текущий охват описан в разделе 4.9 PLAN.md.
+The assistant sends your brief and selected images to Google. A revision also sends the selected version’s plan and any associated assets. Use only material you are comfortable sharing. The default model is `gemini-3.5-flash-lite`. Set `GEMINI_MODEL` in `.env.local` to choose another compatible model.
 
-Словари разделены по темам в `src/i18n`. Добавляйте ключи в обе локали. Команда `npm test` проверяет совпадение ключей и параметров, а `npm run typecheck` проверяет их использование в приложении.
+Type `/` in the brief to search effects in English or Russian. Try `/zoom` or `/cursor`. Use the arrow keys and Enter to insert the effect name, or Escape to close the list. **What you can ask for** shows example prompts.
 
-В редакторе меню языка поддерживает стрелки, Enter и Escape. Поиск эффектов через `/` понимает русские и английские названия. Текст примеров создаётся на текущем языке при вставке. Для переписки язык статуса выбирается отдельно в свойствах слоя. Старые переписки сохраняют русские статусы.
+## Versions, export, and publishing
+
+**Save changes** adds a version to project history. Preview an earlier version and choose **Use as a new version** to continue editing from it.
+
+**Export MP4** renders H.264 video with AAC audio when a track is audible. The poster uses frame 0. Remotion may download Chrome Headless Shell on the first render. Download the finished MP4 or choose **Publish version** to make it available in the gallery. Publishing another rendered version updates the same link. A localhost link works only on the machine running Cutroom.
+
+Drafts are private to the owner and administrators. Deleting a project after confirmation removes its assets, videos, and history.
+
+## Language
+
+Use **EN / RU** in the header to switch languages without reloading. The menu supports arrow keys, Enter, and Escape. On first launch, Cutroom uses the first supported browser language and falls back to English. It remembers your choice in that browser.
+
+New examples use the interface language at insertion time. Switching languages leaves existing video content intact. Older conversation layers retain Russian status labels. Some assistant messages and historical errors may still appear in Russian.
+
+## Development
+
+### Local build
+
+```sh
+npm run build
+npm start
+```
+
+The built app and API default to [port 4173](http://127.0.0.1:4173). See [.env.example](.env.example) for configuration. Accounts, projects, and assets persist in `data/cutroom.sqlite` by default. Rendered files live in `data/exports`. Stop the server before copying the database or use SQLite backup tools. Include the exports directory in backups and download browser-local presets and components separately.
+
+### Checks
+
+| Command             | Purpose                                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run lint`      | Check formatting and lint rules with Biome.                                                                                                 |
+| `npm run typecheck` | Check TypeScript, including translation keys.                                                                                               |
+| `npm test`          | Test access control, assets, version history, editing, localization, MCP tools, MP4 rendering, and publishing. Gemini responses are mocked. |
+| `npm run build`     | Run type checks and build the frontend.                                                                                                     |
+| `npm run still`     | Render frame 0 of the Audio Player demo to `out/audio-player-frame-000.png`.                                                                |
+
+For a browser smoke test, open the demo while signed out. Sign in as the creator, upload two images, reload, and reopen the project under **Mine**. In a separate browser profile, check that the visitor can view the demo and cannot open the private draft. As the administrator, rename the draft and verify that the change survives a reload.
+
+Translation resources live in [src/i18n](src/i18n). Add new keys in both languages. The test suite checks matching keys and interpolation parameters. The demo scene order lives in [src/video/edit-plan.ts](src/video/edit-plan.ts). After changing the demo composition, resize its rendered still to 500 pixels high and save it as `public/audio-player-cover.png` to update the gallery cover.
