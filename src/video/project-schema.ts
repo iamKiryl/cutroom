@@ -65,12 +65,20 @@ export const timedScene = z.strictObject({
   actions: z.array(actionSchema).max(20),
 });
 
+export const audioSchema = z.strictObject({
+  style: z.enum(["neon", "drums"]),
+  bpm: z.number().int().min(60).max(200),
+  volume: z.number().int().min(0).max(100),
+  sync: z.boolean(),
+});
 export const editablePlanSchema = z.strictObject({
   format: frameFormat.optional(),
+  audio: audioSchema.optional(),
   scenes: z.array(timedScene).min(1).max(10),
 });
 export const videoPlanSchema = z.strictObject({
   format: frameFormat.optional(),
+  audio: audioSchema.optional(),
   scenes: z
     .array(z.union([timedScene, legacyScene]))
     .min(1)

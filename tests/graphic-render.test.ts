@@ -117,6 +117,7 @@ test("graphic scenes export matching MP4 and poster in all three frame formats",
       [video.width, video.height, video.fps, video.durationInSeconds],
       [width, height, 30, 0.2],
     );
+    assert.equal(video.audioCodec, null);
     const image = sharp(join(output, "poster.jpg"));
     const poster = await image.metadata();
     assert.deepEqual([poster.width, poster.height], [width, height]);
@@ -172,4 +173,41 @@ test("graphic scenes export matching MP4 and poster in all three frame formats",
     assert.ok(chatPixels > 60, "dialogue bubble");
     assert.ok(textPixels > 800, "poster should contain the bright title");
   }
+});
+
+test("soundtrack is encoded in the MP4 across a scene boundary", {
+  timeout: 90000,
+}, async (t) => {
+  const output = await mkdtemp(join(tmpdir(), "cutroom-beat-"));
+  t.after(() => rm(output, { recursive: true, force: true }));
+  await renderVideo(
+    {
+      format: "1:1",
+      audio: { style: "neon", bpm: 120, volume: 60, sync: true },
+      scenes: [12, 18].map((durationInFrames) => ({
+        id: randomUUID(),
+        durationInFrames,
+        materialId: null,
+        actions: [],
+        graphic: {
+          template: "blank",
+          layers: [{ ...createLayer("face"), rhythm: "bounce" }],
+          title: "",
+          subtitle: "",
+          placement: "center",
+          background: "#191a20",
+        },
+      })),
+    },
+    [],
+    output,
+    AbortSignal.timeout(60000),
+  );
+  const video = await getVideoMetadata(join(output, "video.mp4"));
+  assert.equal(video.audioCodec, "aac");
+  assert.equal(video.fps, 30);
+  // AAC packets can extend the container by a fraction of a video frame.
+  assert.ok(
+    video.durationInSeconds && Math.abs(video.durationInSeconds - 1) < 1 / 30,
+  );
 });

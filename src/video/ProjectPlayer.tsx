@@ -2,6 +2,7 @@ import { Player, type PlayerRef } from "@remotion/player";
 import { type Ref, useEffect, useMemo, useState } from "react";
 import {
   AbsoluteFill,
+  Html5Audio,
   Img,
   interpolate,
   Series,
@@ -10,6 +11,7 @@ import {
   useVideoConfig,
 } from "remotion";
 import type { Material } from "../projects/types";
+import { beatPhase, beatWav, maxBeatSeconds } from "./beat";
 import { type CanvasEditing, LayerStack } from "./LayerStack";
 import {
   type Action,
@@ -51,6 +53,8 @@ type Props = {
 };
 
 function ImageScene({
+  offset,
+  bpm,
   scene,
   url,
   urls,
@@ -58,6 +62,8 @@ function ImageScene({
   target,
 }: {
   scene: Scene;
+  offset: number;
+  bpm?: number;
   url?: string;
   urls: Record<string, string>;
   target?: Target;
@@ -121,6 +127,11 @@ function ImageScene({
           <>
             <GraphicContent graphic={graphic} />
             <LayerStack
+              beatTime={
+                bpm
+                  ? beatPhase(offset + frame, bpm, projectVideo.fps)
+                  : undefined
+              }
               layers={graphic.layers ?? []}
               duration={scene.durationInFrames}
               urls={urls}
@@ -356,28 +367,35 @@ export function ProjectComposition({ plan, urls, target, canvas }: Props) {
   }, [families, delayRender, continueRender, cancelRender]);
   let start = 0;
   return (
-    <Series>
-      {plan.scenes.map((scene, index) => {
-        const firstFrame = start;
-        start += scene.durationInFrames;
-        return (
-          <Series.Sequence
-            key={scene.id ?? firstFrame}
-            durationInFrames={scene.durationInFrames}
-          >
-            <ImageScene
-              urls={urls}
-              canvas={canvas?.sceneId === scene.id ? canvas : undefined}
-              scene={scene}
-              url={
-                scene.materialId === null ? undefined : urls[scene.materialId]
-              }
-              target={target?.scene === index ? target : undefined}
-            />
-          </Series.Sequence>
-        );
-      })}
-    </Series>
+    <>
+      {plan.audio && plan.audio.volume > 0 && urls.beat && (
+        <Html5Audio src={urls.beat} volume={plan.audio.volume / 100} />
+      )}
+      <Series>
+        {plan.scenes.map((scene, index) => {
+          const firstFrame = start;
+          start += scene.durationInFrames;
+          return (
+            <Series.Sequence
+              key={scene.id ?? firstFrame}
+              durationInFrames={scene.durationInFrames}
+            >
+              <ImageScene
+                offset={firstFrame}
+                bpm={plan.audio?.sync ? plan.audio.bpm : undefined}
+                urls={urls}
+                canvas={canvas?.sceneId === scene.id ? canvas : undefined}
+                scene={scene}
+                url={
+                  scene.materialId === null ? undefined : urls[scene.materialId]
+                }
+                target={target?.scene === index ? target : undefined}
+              />
+            </Series.Sequence>
+          );
+        })}
+      </Series>
+    </>
   );
 }
 
@@ -397,9 +415,34 @@ export default function ProjectPlayer({
   canvas?: CanvasEditing;
 }) {
   const { width, height } = frameDimensions[plan.format ?? "9:16"];
+  const [beat, setBeat] = useState<string>();
+  const frames = planDuration(plan);
+  const style = plan.audio?.style;
+  const bpm = plan.audio?.bpm;
+  useEffect(() => {
+    if (
+      !style ||
+      !bpm ||
+      frames < 1 ||
+      frames > maxBeatSeconds * projectVideo.fps
+    ) {
+      setBeat(undefined);
+      return;
+    }
+    const url = URL.createObjectURL(
+      new Blob([beatWav(style, bpm, frames, projectVideo.fps)], {
+        type: "audio/wav",
+      }),
+    );
+    setBeat(url);
+    return () => URL.revokeObjectURL(url);
+  }, [style, bpm, frames]);
   const urls = useMemo(
-    () => Object.fromEntries(materials.map(({ id, url }) => [id, url])),
-    [materials],
+    () => ({
+      ...Object.fromEntries(materials.map(({ id, url }) => [id, url])),
+      beat: beat ?? "",
+    }),
+    [materials, beat],
   );
   return (
     <div className="preview">

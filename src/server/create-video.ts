@@ -33,6 +33,7 @@ export async function callCreateVideo(
   const client = new Client({ name: "cutroom-chat", version: "1.0.0" });
   const toolName = base ? "revise_video" : "create_video";
   server.registerTool(toolName, { inputSchema: videoPlanSchema }, (plan) => {
+    if (base?.plan.audio && !plan.audio) plan.audio = base.plan.audio;
     try {
       authorize();
     } catch {

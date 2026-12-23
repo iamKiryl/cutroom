@@ -1,7 +1,9 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { beatWav } from "../video/beat.ts";
 import type { EditablePlan } from "../video/project-plan.ts";
+import { planDuration, projectVideo } from "../video/project-plan.ts";
 
 export type RenderVideo = (
   plan: EditablePlan,
@@ -45,6 +47,18 @@ export const renderVideo: RenderVideo = async (
         }),
       ),
     );
+    if (plan.audio?.volume) {
+      files.beat = "beat.wav";
+      await writeFile(
+        join(publicDir, files.beat),
+        beatWav(
+          plan.audio.style,
+          plan.audio.bpm,
+          planDuration(plan),
+          projectVideo.fps,
+        ),
+      );
+    }
     const serveUrl = await bundle({
       entryPoint: resolve("src/video/export-entry.tsx"),
       outDir: join(temp, "bundle"),

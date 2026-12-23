@@ -318,6 +318,7 @@ export function layerPose(
   time: number,
   aspect = 1,
   imageAspect?: number,
+  beatTime?: number,
 ) {
   const start = l.start ?? 0,
     end = l.end ?? 100;
@@ -329,9 +330,15 @@ export function layerPose(
   const phase = t === 1 ? 1 : cycles % 1;
   const transition = transitionAt(l, t);
   const wave = Math.sin(phase * Math.PI * 2);
-  const beat = Math.sin(Math.PI * phase) ** 2;
+  const beat =
+    beatTime === undefined
+      ? Math.sin(Math.PI * phase) ** 2
+      : Math.exp(-6 * beatTime);
   const bounce = l.rhythm === "bounce" ? beat : 0;
-  const shake = l.rhythm === "shake" ? Math.sin(phase * Math.PI * 8) * beat : 0;
+  const shake =
+    l.rhythm === "shake"
+      ? Math.sin((beatTime ?? phase) * Math.PI * 8) * beat
+      : 0;
   const scale =
     transition.scale *
     (1 + 0.07 * bounce) *

@@ -167,6 +167,7 @@ function RetroPlayer({ layer, progress }: { layer: Layer; progress: number }) {
 }
 
 export function LayerStack({
+  beatTime,
   layers,
   urls,
   editing,
@@ -175,6 +176,7 @@ export function LayerStack({
   layers: Layer[];
   urls: Record<string, string>;
   editing?: CanvasEditing;
+  beatTime?: number;
   duration: number;
 }) {
   const frame = useCurrentFrame();
@@ -233,6 +235,7 @@ export function LayerStack({
           time,
           width / height,
           l.assetId ? ratios[l.assetId] : undefined,
+          beatTime,
         );
         if (!pose.visible) return null;
         const filter =

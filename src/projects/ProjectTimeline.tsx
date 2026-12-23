@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { beatFrames } from "../video/beat";
 import type { Layer } from "../video/layers";
 import ProjectPlayer, { type Target } from "../video/ProjectPlayer";
 import {
@@ -29,6 +30,7 @@ import {
   sceneActions,
 } from "../video/project-plan";
 import { graphicSchema } from "../video/project-schema";
+import { AudioFields } from "./AudioFields";
 import { api, errorMessage, json } from "./api";
 import { FrameFormatField } from "./FrameFormatField";
 import { LayerInspector } from "./LayerInspector";
@@ -301,6 +303,25 @@ function Tracks({
               </TimelineBlock>
             ))}
           </div>
+          {plan.audio && (
+            <>
+              <strong>♫ {plan.audio.bpm}</strong>
+              <div className="beat-track">
+                {beatFrames(total, plan.audio.bpm, projectVideo.fps).map(
+                  (mark, i) => (
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      key={mark}
+                      aria-label={`Удар ${i + 1}, ${seconds(mark)} с`}
+                      style={{ left: `${(100 * mark) / total}%` }}
+                      onClick={() => seek(mark)}
+                    />
+                  ),
+                )}
+              </div>
+            </>
+          )}
           {laneCount > 0 && (
             <>
               <strong>Эффекты</strong>
@@ -919,6 +940,23 @@ export default function ProjectTimeline({
       <div className="scene-editor" hidden={viewing}>
         <section className="panel workspace" aria-label="Таймлайн">
           <div className="inspector-scroll" ref={inspector}>
+            {!action && !catalog && (
+              <fieldset disabled={busy}>
+                <AudioFields
+                  frames={total}
+                  audio={plan.audio}
+                  selected={chosen}
+                  change={(audio) => edit({ ...plan, audio })}
+                  changeRhythm={(rhythm) =>
+                    changeLayers(
+                      layers.map((l) =>
+                        l.id === chosen?.id ? { ...l, rhythm } : l,
+                      ),
+                    )
+                  }
+                />
+              </fieldset>
+            )}
             {scene?.graphic && !action && !catalog && (
               <fieldset disabled={busy}>
                 <LayerInspector
