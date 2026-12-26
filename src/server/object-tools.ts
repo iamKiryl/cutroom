@@ -36,7 +36,7 @@ export function registerObjectTools(
     "edit_object",
     {
       description:
-        "Edit a graphic scene layer. add requires kind, update/remove require objectId. Only include changed fields in changes. Without keys, edits apply to all keyframes. For a conversation add kind chat. Supply changes.dialogue as Name: message lines with inline emoji, up to two speakers. Set changes.typing and changes.emojiMotion for built-in animation, changes.statusLanguage for status text (en/ru/pl). Position and time are percentages. Reuse scene UUID in the final plan.",
+        "Edit a graphic scene layer. add requires kind, update/remove require objectId. Only include changed fields in changes. Without keys, edits apply to all keyframes. Use player for track text, skin, playAt and bars, record for rotating vinyl (repeat controls turns), face for expression or one literal emoji. For a conversation add kind chat. Supply changes.dialogue as Name: message lines with inline emoji, up to two speakers. Set changes.typing and changes.emojiMotion for built-in animation, changes.statusLanguage for status text (en/ru/pl). Position and time are percentages. Reuse scene UUID in the final plan.",
       inputSchema: z.strictObject({
         sceneId: z.uuid(),
         operation: z.enum(["add", "update", "remove"]),
@@ -63,6 +63,8 @@ export function registerObjectTools(
       } catch {
         return failure("PROJECT_UNAVAILABLE");
       }
+      // A literal emoji takes precedence over any expression Gemini also sent.
+      if (changes?.emoji && changes.expression) delete changes.expression;
       const layers = state.get(sceneId) ?? [];
       let next: Layer[];
       if (operation === "add") {

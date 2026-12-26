@@ -114,6 +114,15 @@ Choose **Neon** or **Drums** in **Audio**, enter a tempo from 60 to 200 BPM, and
 3. Open **Chat** in a project. Choose **No images** for a graphic video or **Two images** for a screenshot walkthrough. For example, try “Show the phone screen first and highlight Next. Then switch to the laptop screen. Keep the video to ten seconds.”
 4. Play the result and reload the project to check the saved video and request history. Use **Edit selected version** to revise it or **Create a new video** to start over. The previous video stays available during generation.
 
+For a single built-in component, ask for a retro player, vinyl record, emoji, or conversation. Cutroom builds the 10-second scene directly from the validated layer. For a targeted edit, select the layer on the canvas, open **Chat**, and choose **Edit selected version**. Try these pairs in English or Russian.
+
+| Component    | Create                                                      | Edit                                                      |
+| ------------ | ----------------------------------------------------------- | --------------------------------------------------------- |
+| Retro player | Create a night retro player named “Night Bus” with 18 bars. | Change the skin to berry and use 32 bars.                 |
+| Vinyl record | Spin a vinyl record four times with an orange label.        | Make it spin seven times and change the label to #12aacc. |
+| Emoji        | Make a floating, winking emoji.                             | Replace it with 🚀 and make it pulse.                     |
+| Conversation | Create a conversation in Polish with inline emoji.          | Switch to the light theme and turn typing off.            |
+
 The assistant sends your brief and selected images to Google. A revision also sends the selected version’s plan and any associated assets. Use only material you are comfortable sharing. The default model is `gemini-3.5-flash-lite`. Set `GEMINI_MODEL` in `.env.local` to choose another compatible model.
 
 Type `/` in the brief to search effects in English or Russian. Try `/zoom` or `/cursor`. Use the arrow keys and Enter to insert the effect name, or Escape to close the list. **What you can ask for** shows example prompts.

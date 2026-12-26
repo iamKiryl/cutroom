@@ -1348,12 +1348,13 @@ test("graphic image layers require a local asset and protect it in version histo
   );
 });
 
-for (const [create, revise] of [
-  ["Сделай ретроплеер", "Поменяй цвет на жёлтый"],
-  ["Make a retro player", "Make it yellow"],
-  ["Сделай переписку на польском", "Поменяй цвет на жёлтый"],
-]) {
-  const polish = create.includes("польском");
+for (const [create, revise, kind] of [
+  ["Сделай ретроплеер", "Поменяй цвет на жёлтый", "player"],
+  ["Make a retro player", "Make it yellow", "player"],
+  ["Сделай вращающуюся виниловую пластинку", "Поменяй цвет этикетки", "record"],
+  ["Create a winking emoji", "Make it yellow", "face"],
+  ["Сделай переписку на польском", "Поменяй цвет на жёлтый", "chat"],
+] as const) {
   test(`MCP creation and revision: ${create}`, async (t) => {
     const { materialId: _, ...scene } = titleScene("Mix", 300);
     let objectId = "";
@@ -1373,42 +1374,53 @@ for (const [create, revise] of [
               .text.includes(revising ? revise : create),
           );
 
-          if (body.contents.length === 1) {
-            if (revising)
-              assert.ok(body.contents[0].parts.at(-1).text.includes(objectId));
-            const args = {
-              sceneId: scene.id,
-              ...(revising
-                ? {
-                    operation: "update",
-                    objectId,
-                    changes: { color: "#fade00" },
-                  }
-                : {
-                    operation: "add",
-                    kind: polish ? "chat" : "player",
-                    changes: polish
+          assert.equal(body.contents.length, 1);
+          const [declaration] = body.tools[0].functionDeclarations;
+          assert.equal(declaration.name, "edit_object");
+          const fields = declaration.parametersJsonSchema.properties;
+          assert.deepEqual(fields.operation.enum, [
+            revising ? "update" : "add",
+          ]);
+          if (revising) assert.deepEqual(fields.objectId.enum, [objectId]);
+          else assert.deepEqual(fields.kind.enum, [kind]);
+          assert.equal("bars" in fields.changes.properties, kind === "player");
+
+          if (revising)
+            assert.ok(body.contents[0].parts.at(-1).text.includes(objectId));
+          const args = {
+            sceneId: scene.id,
+            ...(revising
+              ? {
+                  operation: "update",
+                  objectId,
+                  changes: { color: "#fade00" },
+                }
+              : {
+                  operation: "add",
+                  kind,
+                  changes:
+                    kind === "chat"
                       ? {
                           statusLanguage: "pl",
                           dialogue: "Ja: Cześć!\nMira: Hej!",
                         }
-                      : { text: "Sunlight" },
-                  }),
-            };
-            return Response.json({
-              candidates: [
-                {
-                  finishReason: "STOP",
-                  content: {
-                    parts: [{ functionCall: { name: "edit_object", args } }],
-                  },
+                      : kind === "player"
+                        ? { text: "Sunlight" }
+                        : kind === "record"
+                          ? { motion: "rotate", repeat: 4 }
+                          : { expression: "wink" },
+                }),
+          };
+          return Response.json({
+            candidates: [
+              {
+                finishReason: "STOP",
+                content: {
+                  parts: [{ functionCall: { name: "edit_object", args } }],
                 },
-              ],
-            });
-          }
-          const result = body.contents[2].parts[0].functionResponse.response;
-          objectId = result.layers[0].id;
-          return geminiPlanResponse({ scenes: [scene] });
+              },
+            ],
+          });
         },
       }),
     });
@@ -1425,12 +1437,10 @@ for (const [create, revise] of [
       "succeeded",
       first.attempts.at(-1)?.error ?? "",
     );
-    if (polish) {
-      const saved = editPlan(first.versions[0].plan).scenes[0];
-      assert.equal(saved.durationInFrames, 300);
-      objectId = saved.graphic?.layers?.[0].id ?? "";
-      assert.ok(objectId);
-    }
+    const saved = editPlan(first.versions[0].plan).scenes[0];
+    assert.equal(saved.durationInFrames, 300);
+    objectId = saved.graphic?.layers?.[0].id ?? "";
+    assert.ok(objectId);
     const baseVersionId = first.video?.id;
     assert.equal(
       (
@@ -1451,10 +1461,13 @@ for (const [create, revise] of [
     const [next, old] = state.versions.map(
       (v) => editPlan(v.plan).scenes[0].graphic?.layers?.[0],
     );
-    if (polish) {
+    assert.equal(old?.kind, kind);
+    if (kind === "chat") {
       assert.equal(old?.dialogue, "Ja: Cześć!\nMira: Hej!");
       assert.equal(old?.statusLanguage, "pl");
-    } else assert.equal(old?.text, "Sunlight");
+    } else if (kind === "player") assert.equal(old?.text, "Sunlight");
+    else if (kind === "record") assert.equal(old?.repeat, 4);
+    else assert.equal(old?.expression, "wink");
     assert.equal(next?.id, objectId);
     assert.deepEqual(next, { ...old, color: "#fade00" });
   });
@@ -1607,7 +1620,7 @@ test("an unsuccessful repair cannot save a partial or misdirected graphic plan",
 for (const repair of [true, false]) {
   test(
     repair
-      ? "conversation brief repairs a face-only result and removes empty scenes"
+      ? "conversation brief repairs a face-only result directly"
       : "an empty plan cannot satisfy a conversation request",
     async (t) => {
       const { materialId: _, ...scene } = titleScene("", 300);
@@ -1669,14 +1682,7 @@ for (const repair of [true, false]) {
                 ],
               });
             }
-            if (round === 3)
-              return geminiPlanResponse({
-                scenes: [
-                  { ...blank, durationInFrames: 150 },
-                  { ...blank, id: randomUUID(), durationInFrames: 150 },
-                ],
-              });
-            return geminiPlanResponse({ scenes: [blank] });
+            assert.fail("Unexpected plan reconstruction");
           },
         }),
       });
@@ -1706,7 +1712,7 @@ for (const repair of [true, false]) {
           ?.statusLanguage,
         "pl",
       );
-      assert.equal(round, 4);
+      assert.equal(round, 2);
     },
   );
 }

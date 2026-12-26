@@ -1,4 +1,6 @@
 export const en = {
+  record:
+    "Could not create the vinyl record. Specify its label color and rotation.",
   conversation:
     "The assistant did not create a visible conversation. Try specifying two speakers and their messages.",
   key: "Set GEMINI_API_KEY on the Cutroom server.",
@@ -33,6 +35,8 @@ export const en = {
   edit: "Could not edit the object. Check the layer and its settings.",
 } as const;
 export const ru = {
+  record:
+    "Не удалось создать виниловую пластинку. Уточните цвет этикетки и вращение.",
   conversation:
     "Бот не создал видимую переписку. Попробуйте указать двух участников и их реплики.",
   key: "Настройте GEMINI_API_KEY на сервере Cutroom.",

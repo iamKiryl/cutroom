@@ -172,14 +172,13 @@ export function createVideoChat(
               Boolean(hasMaterial.get(projectId, id)),
             (tools) =>
               planner(
-                reserved.focus
-                  ? `Selected object ID: ${reserved.focus.objectId} in scene ${reserved.focus.sceneId}. Brief: ${brief}`
-                  : brief,
+                brief,
                 reserved.images,
                 controller.signal,
                 reserved.base?.plan,
                 tools,
                 attempt.format,
+                reserved.focus,
               ),
             !attempt.materialIds.length,
             reserved.base?.plan,
