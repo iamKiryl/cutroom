@@ -1627,6 +1627,15 @@ for (const repair of [true, false]) {
                 body.toolConfig.functionCallingConfig.allowedFunctionNames,
                 ["edit_object"],
               );
+              const [tool] = body.tools[0].functionDeclarations;
+              assert.deepEqual(tool.parametersJsonSchema.properties.kind.enum, [
+                "chat",
+              ]);
+              assert.ok(
+                tool.parametersJsonSchema.properties.changes.required.includes(
+                  "dialogue",
+                ),
+              );
               if (!repair) return geminiPlanResponse({ scenes: [blank] });
               const args = {
                 operation: "add",
@@ -1636,7 +1645,7 @@ for (const repair of [true, false]) {
                   : {
                       kind: "chat",
                       changes: {
-                        dialogue: "Ola: Cześć! 🙂\nJan: Hej! 🚀",
+                        dialogue: "Ola: Cześć! 🙂\\nJan: Hej! 🚀",
                         typing: true,
                         emojiMotion: true,
                         statusLanguage: "pl",

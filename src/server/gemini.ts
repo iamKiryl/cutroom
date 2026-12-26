@@ -107,6 +107,25 @@ function geminiSchema(schema: z.ZodType, revision: boolean) {
   return result;
 }
 
+// Forced tool calls use constrained decoding. Expose only the component
+// fields needed for creation, then validate the full input again in MCP.
+const addConversationSchema = geminiSchema(
+  z.strictObject({
+    sceneId: z.string(),
+    operation: z.enum(["add"]),
+    kind: z.enum(["chat"]),
+    changes: z.strictObject({
+      dialogue: z.string(),
+      statusLanguage: z.enum(["en", "ru", "pl"]),
+      typing: z.boolean(),
+      emojiMotion: z.boolean(),
+      theme: z.enum(["light", "dark", "glass"]).optional(),
+      color: z.string().optional(),
+      flip: z.boolean().optional(),
+    }),
+  }),
+  false,
+);
 const planSchema = geminiSchema(imagePlan, false);
 const revisePlanSchema = geminiSchema(imageRevision, true);
 const graphicPlanSchema = geminiSchema(graphicPlan, false);
@@ -334,6 +353,22 @@ export function createGeminiPlanner({
       const { generationConfig, ...requestBody } = payload;
       init.body = JSON.stringify({
         ...requestBody,
+        ...(forceObjects && requireChat && tools && !hasConversation()
+          ? {
+              tools: [
+                {
+                  functionDeclarations: [
+                    {
+                      name: "edit_object",
+                      description:
+                        "Add an animated messenger conversation with inline emoji. Supply actual newline-separated Name: message lines.",
+                      parametersJsonSchema: addConversationSchema,
+                    },
+                  ],
+                },
+              ],
+            }
+          : {}),
         ...(structured ? { generationConfig } : {}),
         ...(finalize
           ? { toolConfig: { functionCallingConfig: { mode: "NONE" } } }
@@ -474,6 +509,22 @@ export function createGeminiPlanner({
           // New layer IDs belong to the server. Never rewrite the target of an update.
           if (name === "edit_object" && input.operation === "add")
             delete input.objectId;
+          // Gemini may double-escape line breaks inside a tool argument.
+          if (
+            name === "edit_object" &&
+            input.changes &&
+            typeof input.changes === "object" &&
+            "dialogue" in input.changes &&
+            typeof input.changes.dialogue === "string"
+          ) {
+            input.changes = {
+              ...input.changes,
+              dialogue: input.changes.dialogue.replace(
+                /(?:\\r)?\\n(?=[^:\\\n]{1,32}:)/g,
+                "\n",
+              ),
+            };
+          }
           const target = JSON.stringify([
             input.sceneId,
             input.operation,
