@@ -13,6 +13,7 @@ import {
   openSavedPlan,
   planDuration,
   planIssue,
+  projectVideo,
   type VideoPlan,
 } from "../video/project-plan.ts";
 import {
@@ -198,6 +199,12 @@ export function createGeminiPlanner({
       !/(?:без|убери|удали|скрой|не добавляй|remove|delete|hide|without|no|do not add|don't add)\s+(?:(?:the|any|этот|эту|всю)\s+)?(?:чат|переписк|диалог|conversation|chat|dialogue|messenger)/i.test(
         brief,
       );
+    const standaloneChat =
+      newGraphics &&
+      requireChat &&
+      !/сцен|фон|пле[йе]?р|проигрывател|заголов|переход|затемнен|объект|сло[йя]|scene|background|player|title|transition|fade|layer|object|effect_/i.test(
+        brief,
+      );
     const chatInstruction =
       "Use the built-in Conversation component. Call edit_object with operation add, kind chat and changes containing dialogue, statusLanguage, typing and emojiMotion. Write at least two messages in the requested language, one per line separated by real newlines. Use two speakers for friends. Put requested emoji directly inside the messages. typing:true animates typing and emojiMotion:true animates inline emoji. A face, text or type_text action cannot replace chat. Use default position and dimensions unless specified. For a single conversation use one full-length blank scene with this layer, no empty follow-up scenes. Example changes (adapt language and story): " +
       JSON.stringify({
@@ -294,6 +301,11 @@ export function createGeminiPlanner({
                   ]
                 : []),
               ...(requireChat ? [chatInstruction] : []),
+              ...(standaloneChat
+                ? [
+                    "Create exactly one chat. Cutroom handles scene timing and background. Choose a readable accent color for the outgoing bubbles.",
+                  ]
+                : []),
               ...(wantsFaces
                 ? [
                     "Use edit_object to add face layers. For changing faces vary smile/wink/love/wow across scenes. For typing add a final text layer with motion type. No chat or empty scenes.",
@@ -353,7 +365,10 @@ export function createGeminiPlanner({
       const { generationConfig, ...requestBody } = payload;
       init.body = JSON.stringify({
         ...requestBody,
-        ...(forceObjects && requireChat && tools && !hasConversation()
+        ...(forceObjects &&
+        (standaloneChat || requestedMissingChat) &&
+        tools &&
+        !hasConversation()
           ? {
               tools: [
                 {
@@ -457,16 +472,17 @@ export function createGeminiPlanner({
         /\b(messages?|smileys?|emojis?|emoticons?|vinyl|records?|sparkles?|rays?|shapes?|rectangles?|circles?|layers?|objects?|animations?|animate|icons?|text|lines?|squares?|faces?)\b|сообщени|смайл|эмодз|пластинк|искр|лучи|фигур|прямоугольник|круг|сло[йя]|объект|анимаци|иконк|знач[оа]к/i.test(
           brief,
         ));
+    let requestedMissingChat = false;
     let responseParts = await generate(
       !tools || (graphic && !namedTools.length && !objectRequest),
       true,
       false,
-      !!tools && (wantsFaces || requireChat) && !namedTools.length,
+      !!tools && (wantsFaces || standaloneChat) && !namedTools.length,
     );
     let hasToolResponses = false;
     if (tools) {
       let remainingCalls = 32;
-      let requestedMissingChat = false;
+
       async function retryChat() {
         if (requestedMissingChat)
           throw new GenerationError({ code: "conversation" });
@@ -579,6 +595,32 @@ export function createGeminiPlanner({
         if (requireChat && !hasConversation()) {
           responseParts = await retryChat();
           continue;
+        }
+        // The MCP result already contains everything a single conversation
+        // needs. Do not ask the model to reconstruct its IDs or frame count.
+        if (standaloneChat && !namedTools.length && sceneLayers.size === 1) {
+          const [[id, layers]] = sceneLayers;
+          if (layers.length === 1 && layers[0].kind === "chat") {
+            return {
+              scenes: [
+                {
+                  id,
+                  materialId: null,
+                  durationInFrames: projectVideo.durationInFrames,
+                  actions: [],
+                  graphic: {
+                    template: "blank",
+                    title: "",
+                    subtitle: "",
+                    placement: "center",
+                    background:
+                      layers[0].theme === "light" ? "#dce4ef" : "#0b1020",
+                    layers,
+                  },
+                },
+              ],
+            };
+          }
         }
         responseParts = await generate(true, false, validated);
         if (validated) break;

@@ -1425,6 +1425,12 @@ for (const [create, revise] of [
       "succeeded",
       first.attempts.at(-1)?.error ?? "",
     );
+    if (polish) {
+      const saved = editPlan(first.versions[0].plan).scenes[0];
+      assert.equal(saved.durationInFrames, 300);
+      objectId = saved.graphic?.layers?.[0].id ?? "";
+      assert.ok(objectId);
+    }
     const baseVersionId = first.video?.id;
     assert.equal(
       (
