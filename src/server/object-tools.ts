@@ -36,7 +36,7 @@ export function registerObjectTools(
     "edit_object",
     {
       description:
-        "Edit a graphic scene layer. add requires kind, update/remove require objectId. Only include changed fields in changes. Without keys, edits apply to all keyframes. For chat, changes.dialogue is one Name: message per line, up to two speakers. Position and time are percentages. Reuse scene UUID in the final plan.",
+        "Edit a graphic scene layer. add requires kind, update/remove require objectId. Only include changed fields in changes. Without keys, edits apply to all keyframes. For a conversation add kind chat. Supply changes.dialogue as Name: message lines with inline emoji, up to two speakers. Set changes.typing and changes.emojiMotion for built-in animation, changes.statusLanguage for status text (en/ru/pl). Position and time are percentages. Reuse scene UUID in the final plan.",
       inputSchema: z.strictObject({
         sceneId: z.uuid(),
         operation: z.enum(["add", "update", "remove"]),
@@ -68,6 +68,10 @@ export function registerObjectTools(
       if (operation === "add") {
         if (!kind || objectId || layers.length >= 30)
           return failure("Specify kind. Limit: 30 layers.");
+        if (kind === "chat" && !changes?.dialogue?.trim())
+          return failure(
+            "Provide changes.dialogue with one Name: message per line.",
+          );
         next = [...layers, { ...createLayer(kind), ...changes }];
       } else {
         const target = layers.find((l) => l.id === objectId);

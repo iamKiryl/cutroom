@@ -5,6 +5,7 @@ import { z } from "zod";
 import { en as catalog } from "../i18n/catalog.ts";
 import { type Failure, failureText } from "../i18n/generation.ts";
 import { englishValidation } from "../i18n/validation.ts";
+import { parseDialogue } from "../video/dialogue.ts";
 import type { Layer } from "../video/layers.ts";
 import {
   type Action,
@@ -161,6 +162,31 @@ export function createGeminiPlanner({
         if (scene.id && scene.graphic?.layers?.length)
           sceneLayers.set(scene.id, scene.graphic.layers);
       }
+    const hasConversation = () =>
+      [...sceneLayers.values()].some((layers) =>
+        layers.some(
+          (layer) =>
+            layer.kind === "chat" &&
+            !layer.hidden &&
+            layer.opacity > 0 &&
+            parseDialogue(layer.dialogue ?? "").messages.length >= 2,
+        ),
+      );
+    const requireChat =
+      graphic &&
+      wantsChat &&
+      !hasConversation() &&
+      !/(?:без|убери|удали|скрой|не добавляй|remove|delete|hide|without|no|do not add|don't add)\s+(?:(?:the|any|этот|эту|всю)\s+)?(?:чат|переписк|диалог|conversation|chat|dialogue|messenger)/i.test(
+        brief,
+      );
+    const chatInstruction =
+      "Use the built-in Conversation component. Call edit_object with operation add, kind chat and changes containing dialogue, statusLanguage, typing and emojiMotion. Write at least two messages in the requested language, one per line separated by real newlines. Use two speakers for friends. Put requested emoji directly inside the messages. typing:true animates typing and emojiMotion:true animates inline emoji. A face, text or type_text action cannot replace chat. Use default position and dimensions unless specified. For a single conversation use one full-length blank scene with this layer, no empty follow-up scenes. Example changes (adapt language and story): " +
+      JSON.stringify({
+        dialogue: "Alex: Ready? 🙂\nSam: Yes! 🚀",
+        statusLanguage: "en",
+        typing: true,
+        emojiMotion: true,
+      });
     const sources: { sourceId: string | null; action: Action }[] = [];
     const compact = base && {
       scenes: openSavedPlan(base).scenes.map((scene) => ({
@@ -248,6 +274,7 @@ export function createGeminiPlanner({
                     `For new videos call edit_object with operation add, kind and changes, no objectId. Background belongs only in final graphic.background. Use scene IDs in order: ${availableIds.join(", ")}. Match edit_object and effect_* sceneId to final scene id. Only retry failed calls. effect_* durationInFrames means full scene length, e.g. startFrame 0, endFrame 10, durationInFrames 60. For changing emoji use separate face scenes with different expressions and backgrounds. For beats use motion pulse and integer repeat 1–20. For dimming use fadeIn and fadeOut (sum <=100). For final typing use text with motion type. x,y mark the top left corner.`,
                   ]
                 : []),
+              ...(requireChat ? [chatInstruction] : []),
               ...(wantsFaces
                 ? [
                     "Use edit_object to add face layers. For changing faces vary smile/wink/love/wow across scenes. For typing add a final text layer with motion type. No chat or empty scenes.",
@@ -399,11 +426,23 @@ export function createGeminiPlanner({
       !tools || (graphic && !namedTools.length && !objectRequest),
       true,
       false,
-      !!tools && wantsFaces && !namedTools.length,
+      !!tools && (wantsFaces || requireChat) && !namedTools.length,
     );
     let hasToolResponses = false;
     if (tools) {
       let remainingCalls = 32;
+      let requestedMissingChat = false;
+      async function retryChat() {
+        if (requestedMissingChat)
+          throw new GenerationError({ code: "conversation" });
+        requestedMissingChat = true;
+        contents.at(-1)?.parts.push({
+          text:
+            "The required conversation is missing. Add only the missing chat layer now, reusing an existing scene ID if available. Do not repeat successful edits. " +
+            chatInstruction,
+        });
+        return generate(false, false, false, true);
+      }
       const pendingEdits: string[] = [];
       const repairFailure: Failure = { code: "layer" };
       for (let round = 0; round < 4; round++) {
@@ -413,7 +452,13 @@ export function createGeminiPlanner({
         const repairing = pendingEdits.length > 0;
         if (repairing && calls.length !== pendingEdits.length)
           throw new GenerationError(repairFailure);
-        if (!calls.length) break;
+        if (!calls.length) {
+          if (requireChat && !hasConversation()) {
+            responseParts = await retryChat();
+            continue;
+          }
+          break;
+        }
         remainingCalls -= calls.length;
         if (round === 3 || remainingCalls < 0)
           throw new GenerationError({ code: "calls" });
@@ -480,10 +525,16 @@ export function createGeminiPlanner({
           responseParts = await generate(false, false, false, true);
           continue;
         }
+        if (requireChat && !hasConversation()) {
+          responseParts = await retryChat();
+          continue;
+        }
         responseParts = await generate(true, false, validated);
         if (validated) break;
       }
     }
+    if (requireChat && !hasConversation())
+      throw new GenerationError({ code: "conversation" });
     function parsePlan(parts: typeof responseParts): unknown {
       const body = parts
         .filter(({ thought }) => !thought)
@@ -525,6 +576,16 @@ export function createGeminiPlanner({
             )
           )
             return "Include every scene with layers.";
+          if (
+            requireChat &&
+            scenes.some(
+              (scene) =>
+                scene.graphic.template === "blank" &&
+                !sceneLayers.get(scene.id)?.length &&
+                !scene.actions.length,
+            )
+          )
+            return "Remove empty background-only scenes and use their frames for the conversation.";
           return planIssue({ scenes }, [], true, englishValidation);
         }
         return schema.safeParse(value).success

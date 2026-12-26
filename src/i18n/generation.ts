@@ -1,4 +1,6 @@
 export const en = {
+  conversation:
+    "The assistant did not create a visible conversation. Try specifying two speakers and their messages.",
   key: "Set GEMINI_API_KEY on the Cutroom server.",
   modelConfig: "Check GEMINI_MODEL.",
   limit: "Gemini rate limit reached. Try again later.",
@@ -31,6 +33,8 @@ export const en = {
   edit: "Could not edit the object. Check the layer and its settings.",
 } as const;
 export const ru = {
+  conversation:
+    "Бот не создал видимую переписку. Попробуйте указать двух участников и их реплики.",
   key: "Настройте GEMINI_API_KEY на сервере Cutroom.",
   modelConfig: "Проверьте настройку GEMINI_MODEL.",
   limit: "Достигнут лимит Gemini. Повторите позже.",

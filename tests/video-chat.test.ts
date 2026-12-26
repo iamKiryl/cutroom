@@ -1597,3 +1597,101 @@ test("an unsuccessful repair cannot save a partial or misdirected graphic plan",
   assert.equal(state.versions.length, 0);
   assert.match(state.attempts.at(-1)?.error ?? "", /параметры слоя/);
 });
+
+for (const repair of [true, false]) {
+  test(
+    repair
+      ? "conversation brief repairs a face-only result and removes empty scenes"
+      : "an empty plan cannot satisfy a conversation request",
+    async (t) => {
+      const { materialId: _, ...scene } = titleScene("", 300);
+      const blank = {
+        ...scene,
+        graphic: {
+          ...scene.graphic,
+          template: "blank",
+          title: "",
+          subtitle: "",
+        },
+      };
+      let round = 0;
+      const f = await fixture(t, {
+        planner: createGeminiPlanner({
+          apiKey: "fixture",
+          model: "gemini-3.5-flash-lite",
+          request: async (_url, init) => {
+            const body = JSON.parse(String(init?.body));
+            round++;
+            if (round <= 2) {
+              assert.deepEqual(
+                body.toolConfig.functionCallingConfig.allowedFunctionNames,
+                ["edit_object"],
+              );
+              if (!repair) return geminiPlanResponse({ scenes: [blank] });
+              const args = {
+                operation: "add",
+                sceneId: scene.id,
+                ...(round === 1
+                  ? { kind: "face" }
+                  : {
+                      kind: "chat",
+                      changes: {
+                        dialogue: "Ola: Cześć! 🙂\nJan: Hej! 🚀",
+                        typing: true,
+                        emojiMotion: true,
+                        statusLanguage: "pl",
+                      },
+                    }),
+              };
+              return Response.json({
+                candidates: [
+                  {
+                    finishReason: "STOP",
+                    content: {
+                      parts: [{ functionCall: { name: "edit_object", args } }],
+                    },
+                  },
+                ],
+              });
+            }
+            if (round === 3)
+              return geminiPlanResponse({
+                scenes: [
+                  { ...blank, durationInFrames: 150 },
+                  { ...blank, id: randomUUID(), durationInFrames: 150 },
+                ],
+              });
+            return geminiPlanResponse({ scenes: [blank] });
+          },
+        }),
+      });
+      await f.request("/workspace/project/chat", f.owner, {
+        brief: repair
+          ? "Создай анимированную переписку двух друзей на польском языке. Добавь эмодзи и эффект набора текста."
+          : "Create a conversation with emoji",
+        format: "9:16",
+        submissionId: randomUUID(),
+      });
+      const state = await f.completed();
+      if (!repair) {
+        assert.equal(state.attempts[0].failure?.code, "conversation");
+        assert.equal(state.versions.length, 0);
+        assert.equal(round, 2);
+        return;
+      }
+      assert.equal(
+        state.attempts[0].status,
+        "succeeded",
+        state.attempts[0].error ?? "",
+      );
+      const { scenes } = editPlan(state.versions[0].plan);
+      assert.equal(scenes.length, 1);
+      assert.equal(
+        scenes[0].graphic?.layers?.find((layer) => layer.kind === "chat")
+          ?.statusLanguage,
+        "pl",
+      );
+      assert.equal(round, 4);
+    },
+  );
+}
