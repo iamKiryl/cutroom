@@ -21,3 +21,7 @@ export const ru = {
   online: "в сети",
   sample: "Я: Идём на концерт? 🎶\nМира: Уже у сцены!\nЯ: Бегу 🏃",
 } satisfies Record<keyof typeof en, string>;
+export function chatStatus(language?: "ru" | "en" | "pl") {
+  if (language === "pl") return { typing: "pisze…", online: "online" };
+  return language === "en" ? en : ru;
+}

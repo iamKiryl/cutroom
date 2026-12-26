@@ -4,11 +4,13 @@ import * as common from "./common.ts";
 import * as content from "./content.ts";
 import * as editor from "./editor.ts";
 import * as errors from "./errors.ts";
+import * as generation from "./generation.ts";
 import * as timeline from "./timeline.ts";
 import * as validation from "./validation.ts";
 import * as versions from "./versions.ts";
 export const resources = {
   en: {
+    generation: generation.en,
     validation: validation.en,
     content: content.en,
     editor: editor.en,
@@ -20,6 +22,7 @@ export const resources = {
     audio: audio.en,
   },
   ru: {
+    generation: generation.ru,
     validation: validation.ru,
     content: content.ru,
     editor: editor.ru,

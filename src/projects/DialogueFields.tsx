@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { formatSeconds } from "../i18n/format.ts";
 import { dialogueFrames, parseDialogue } from "../video/dialogue";
 import { type Layer, layerSchema } from "../video/layers";
 import { projectVideo } from "../video/project-plan";
@@ -14,7 +15,7 @@ export function DialogueFields({
   frames: number;
   resize: (n: number) => void;
 }) {
-  const { t } = useTranslation("editor");
+  const { t, i18n } = useTranslation("editor");
   const { t: content } = useTranslation("content");
   const text = layer.dialogue ?? "";
   const { t: validation } = useTranslation("validation");
@@ -23,7 +24,8 @@ export function DialogueFields({
   );
   const duration = dialogueFrames(text, 1, projectVideo.fps);
   const fraction = ((layer.end ?? 100) - (layer.start ?? 0)) / 100;
-  const seconds = (n: number) => (n / projectVideo.fps).toFixed(1);
+  const seconds = (n: number) =>
+    formatSeconds(n / projectVideo.fps, i18n.language, 1);
   const suggested = Math.ceil(duration / Math.max(0.001, fraction));
   return (
     <>
@@ -43,7 +45,7 @@ export function DialogueFields({
       ) : (
         <small>
           {t("messages", {
-            total: messages.length,
+            total: t("messageCount", { count: messages.length }),
             side: layer.flip ? t("left") : t("right"),
           })}
         </small>
@@ -53,10 +55,18 @@ export function DialogueFields({
         <select
           value={layer.statusLanguage ?? "ru"}
           onChange={(e) =>
-            patch({ statusLanguage: e.target.value === "en" ? "en" : "ru" })
+            patch({
+              statusLanguage:
+                e.target.value === "pl"
+                  ? "pl"
+                  : e.target.value === "en"
+                    ? "en"
+                    : "ru",
+            })
           }
         >
           <option value="en">English</option>
+          <option value="pl">Polski</option>
           <option value="ru">Русский</option>
         </select>
       </label>

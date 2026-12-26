@@ -172,14 +172,13 @@ export function createVideoChat(
               Boolean(hasMaterial.get(projectId, id)),
             (tools) =>
               planner(
-                reserved.focus
-                  ? `Выбран объект ${reserved.focus.objectId} в сцене ${reserved.focus.sceneId}. ${brief}`
-                  : brief,
+                brief,
                 reserved.images,
                 controller.signal,
                 reserved.base?.plan,
                 tools,
                 attempt.format,
+                reserved.focus,
               ),
             !attempt.materialIds.length,
             reserved.base?.plan,
@@ -189,15 +188,20 @@ export function createVideoChat(
             proposal,
           );
         } catch (error) {
-          const message = controller.signal.aborted
-            ? "Время ожидания Gemini истекло. Повторите попытку."
+          const problem = controller.signal.aborted
+            ? new GenerationError({ code: "timeout" })
             : error instanceof GenerationError
-              ? error.message
-              : "Не удалось подготовить ролик. Повторите попытку.";
+              ? error
+              : new GenerationError({ code: "failed" });
           db.prepare(`
-            UPDATE video_attempts SET status = 'failed', error = ?
+            UPDATE video_attempts SET status = 'failed', error = ?, failure = ?
             WHERE project_id = ? AND submission_id = ? AND status = 'pending'
-          `).run(message, projectId, submissionId);
+          `).run(
+            problem.message,
+            JSON.stringify(problem.failure ?? null),
+            projectId,
+            submissionId,
+          );
         } finally {
           clearTimeout(timer);
         }

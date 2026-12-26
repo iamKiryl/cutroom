@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import { legacyFailure, ru } from "../i18n/generation.ts";
+import { defaultValidation } from "../i18n/validation.ts";
 import type { VideoAttempt } from "../projects/types.ts";
 import { type ProjectVideo, planIssue } from "../video/project-plan.ts";
 import { editablePlanSchema } from "../video/project-schema.ts";
@@ -45,6 +47,8 @@ export function createVideoTables(db: DatabaseSync) {
       db.exec("ALTER TABLE video_attempts ADD COLUMN request_base TEXT");
     if (!columns.some(({ name }) => name === "request_format"))
       db.exec("ALTER TABLE video_attempts ADD COLUMN request_format TEXT");
+    if (!columns.some(({ name }) => name === "failure"))
+      db.exec("ALTER TABLE video_attempts ADD COLUMN failure TEXT");
     createVersionTables(db);
   });
 }
@@ -52,16 +56,28 @@ export function createVideoTables(db: DatabaseSync) {
 // NULL denotes an older attempt whose request mode was not saved. An empty
 // value denotes a known request to generate from its recorded images.
 const attemptColumns = `submission_id AS submissionId, brief, material_ids AS materialIds,
-  status, error, request_format AS format, NULLIF(request_base, '') AS baseVersionId,
+  status, error, failure AS storedFailure, request_format AS format, NULLIF(request_base, '') AS baseVersionId,
   request_base IS NOT NULL AS canRetry`;
-type AttemptRow = Omit<VideoAttempt, "materialIds" | "canRetry"> & {
+type AttemptRow = Omit<VideoAttempt, "materialIds" | "canRetry" | "failure"> & {
   materialIds: string;
   canRetry: number;
+  storedFailure: string | null;
 };
 
-function viewAttempt({ format, ...row }: AttemptRow): VideoAttempt {
+function viewAttempt({
+  format,
+  storedFailure,
+  ...row
+}: AttemptRow): VideoAttempt {
   return {
     ...row,
+    ...(row.error
+      ? {
+          failure: storedFailure
+            ? (JSON.parse(storedFailure) ?? undefined)
+            : legacyFailure(row.error),
+        }
+      : {}),
     ...(format ? { format } : {}),
     materialIds: JSON.parse(row.materialIds) as string[],
     canRetry: Boolean(row.canRetry),
@@ -84,9 +100,14 @@ export function readAttempt(
 
 export function expireAttempts(db: DatabaseSync, projectId: string) {
   db.prepare(`
-    UPDATE video_attempts SET status = 'failed', error = 'Время ожидания Gemini истекло. Повторите попытку.'
+    UPDATE video_attempts SET status = 'failed', error = ?, failure = ?
     WHERE project_id = ? AND status = 'pending' AND deadline <= ?
-  `).run(projectId, Date.now());
+  `).run(
+    ru.timeout,
+    JSON.stringify({ code: "timeout" }),
+    projectId,
+    Date.now(),
+  );
 }
 
 export function readVideoState(db: DatabaseSync, projectId: string) {
@@ -160,8 +181,21 @@ export function saveVideoEdit(
         status: 400,
         body: { code: "asset", error: "Изображение недоступно в проекте." },
       };
-    const issue = planIssue(plan, saved?.materialIds ?? []);
-    if (issue) return { status: 400, body: { error: issue } };
+    let validation: { code: string; params?: { number: number } } | undefined;
+    const issue = planIssue(
+      plan,
+      saved?.materialIds ?? [],
+      false,
+      (code, params) => {
+        validation = { code, params };
+        return defaultValidation(code, params);
+      },
+    );
+    if (issue)
+      return {
+        status: 400,
+        body: { code: "badPlan", validation, error: issue },
+      };
     const result = insertVersion(db, projectId, {
       materialIds: saved?.materialIds ?? [],
       id: randomUUID(),

@@ -16,7 +16,11 @@ export function ProjectVersions({
   refresh: () => Promise<void>;
   dirty: boolean;
 }) {
-  const { t } = useTranslation("versions");
+  const { t, i18n } = useTranslation("versions");
+  const date = new Intl.DateTimeFormat(i18n.language, {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error>();
   const root = `/workspace/${project.id}/versions/${version.id}`;
@@ -56,7 +60,8 @@ export function ProjectVersions({
         >
           {project.versions.map((item, index) => (
             <option key={item.id} value={item.id}>
-              {project.versions.length - index}. {t(item.source)}
+              {project.versions.length - index}. {t(item.source)} ·{" "}
+              {date.format(item.createdAt)}
               {index === 0 ? t("current") : ""}
               {item.id === project.publishedVersionId ? t("published") : ""}
             </option>

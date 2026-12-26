@@ -1,3 +1,4 @@
+import type { Failure } from "../i18n/generation.ts";
 import type { FrameFormat, ProjectVideo } from "../video/project-plan.ts";
 
 export type Role = "user" | "admin";
@@ -29,6 +30,7 @@ export type VideoAttempt = {
   materialIds: string[];
   status: "pending" | "succeeded" | "failed";
   error: string | null;
+  failure?: Failure;
 };
 
 export type VideoVersion = ProjectVideo & {

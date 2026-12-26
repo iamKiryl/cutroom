@@ -101,7 +101,7 @@ export const layerSchema = z.strictObject({
   dy: z.number().min(-100).max(100).optional(),
   repeat: z.number().int().min(1).max(20).optional(),
   playAt: percent.optional(),
-  statusLanguage: z.enum(["ru", "en"]).optional(),
+  statusLanguage: z.enum(["ru", "en", "pl"]).optional(),
   dialogue: z.string().max(4000).optional(),
   theme: z.enum(["light", "dark", "glass"]).optional(),
   typing: z.boolean().optional(),

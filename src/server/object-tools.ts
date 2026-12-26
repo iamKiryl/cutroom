@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { englishValidation } from "../i18n/validation.ts";
 import { animatedFields } from "../video/keyframes.ts";
 import {
   createLayer,
@@ -35,7 +36,7 @@ export function registerObjectTools(
     "edit_object",
     {
       description:
-        "Изменить слой в графической сцене. add требует kind, update и remove требуют objectId. changes задаёт только изменяемые поля. Без keys правки свойств применяются ко всем ключевым кадрам. Переписка — kind chat, changes.dialogue в формате Имя: сообщение, по одной реплике на строку, до двух участников. Координаты и время в процентах. Для новой сцены используй один UUID здесь и в итоговом плане.",
+        "Edit a graphic scene layer. add requires kind, update/remove require objectId. Only include changed fields in changes. Without keys, edits apply to all keyframes. Use player for track text, skin, playAt and bars, record for rotating vinyl (repeat controls turns), face for expression or one literal emoji. For a conversation add kind chat. Supply changes.dialogue as Name: message lines with inline emoji, up to two speakers. Set changes.typing and changes.emojiMotion for built-in animation, changes.statusLanguage for status text (en/ru/pl). Position and time are percentages. Reuse scene UUID in the final plan.",
       inputSchema: z.strictObject({
         sceneId: z.uuid(),
         operation: z.enum(["add", "update", "remove"]),
@@ -60,20 +61,26 @@ export function registerObjectTools(
       try {
         authorize();
       } catch {
-        return failure("Проект недоступен.");
+        return failure("PROJECT_UNAVAILABLE");
       }
+      // A literal emoji takes precedence over any expression Gemini also sent.
+      if (changes?.emoji && changes.expression) delete changes.expression;
       const layers = state.get(sceneId) ?? [];
       let next: Layer[];
       if (operation === "add") {
         if (!kind || objectId || layers.length >= 30)
-          return failure("Укажите тип нового объекта. Лимит — 30 слоёв.");
+          return failure("Specify kind. Limit: 30 layers.");
+        if (kind === "chat" && !changes?.dialogue?.trim())
+          return failure(
+            "Provide changes.dialogue with one Name: message per line.",
+          );
         next = [...layers, { ...createLayer(kind), ...changes }];
       } else {
         const target = layers.find((l) => l.id === objectId);
         if (!target || target.locked || kind)
-          return failure("Выберите доступный слой этой сцены.");
+          return failure("Choose an available layer in this scene.");
         if (operation === "update" && !Object.keys(changes ?? {}).length)
-          return failure("Укажите изменения.");
+          return failure("Specify changes.");
         const updated = { ...target, ...changes };
         if (changes?.expression && !changes.emoji) updated.emoji = undefined;
         if (target.keys && changes && !changes.keys) {
@@ -90,7 +97,7 @@ export function registerObjectTools(
             ? layers.filter((l) => l !== target)
             : layers.map((l) => (l === target ? updated : l));
       }
-      const issue = layerIssue(next);
+      const issue = layerIssue(next, englishValidation);
       if (issue) return failure(issue);
       state.set(sceneId, next);
       return { content: [], structuredContent: { sceneId, layers: next } };
@@ -100,14 +107,14 @@ export function registerObjectTools(
     "unsupported_request",
     {
       description:
-        "Сообщить, что запрошенный объект или действие собрать невозможно. Предложи поддерживаемый вариант.",
+        "Explain why an object or action is unsupported and suggest an alternative in the language of the brief.",
       inputSchema: z.strictObject({ reason: z.string().min(1).max(350) }),
     },
     ({ reason }) => {
       try {
         authorize();
       } catch {
-        return failure("Проект недоступен.");
+        return failure("PROJECT_UNAVAILABLE");
       }
       return { content: [], structuredContent: { unsupported: reason } };
     },

@@ -2,7 +2,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { effectCatalog, effectKinds } from "../video/project-effects.ts";
+import { englishValidation } from "../i18n/validation.ts";
+import { effectKinds } from "../video/project-effects.ts";
 import type { VideoPlan } from "../video/project-plan.ts";
 import { type Action, actionIssue } from "../video/project-plan.ts";
 import { actionSchema } from "../video/project-schema.ts";
@@ -53,7 +54,7 @@ export async function withEffectTools<T>(
         inputSchema: graphic
           ? z.strictObject({ ...shape, sceneId: z.uuid() })
           : schemas[kind],
-        description: `${effectCatalog[kind].label}. Кадры относительно сцены, координаты от 0 до 1.`,
+        description: `Apply ${kind}. Scene-relative frames, normalized coordinates from 0 to 1.`,
       },
       (
         input: Pick<Action, "startFrame" | "endFrame"> &
@@ -72,9 +73,9 @@ export async function withEffectTools<T>(
         try {
           authorize();
           if (input.materialId && !materialAllowed(input.materialId))
-            return error("Материал недоступен.");
+            return error("Material unavailable.");
         } catch {
-          return error("Проект недоступен.");
+          return error("PROJECT_UNAVAILABLE");
         }
         const {
           durationInFrames,
@@ -90,7 +91,12 @@ export async function withEffectTools<T>(
           enabled: true,
           kind,
         };
-        const issue = actionIssue(action, durationInFrames);
+        const issue = actionIssue(
+          action,
+          durationInFrames,
+          0,
+          englishValidation,
+        );
         if (issue) return error(issue);
         return { content: [], structuredContent: { action } };
       },
@@ -109,7 +115,7 @@ export async function withEffectTools<T>(
       })),
       async call(name, args) {
         if (!tools.some((tool) => tool.name === name))
-          return { error: "Неизвестный инструмент." };
+          return { error: "Unknown tool." };
         const result = await client.callTool({ name, arguments: args });
         if (
           !result.isError &&
@@ -121,8 +127,7 @@ export async function withEffectTools<T>(
           ? result.content[0]
           : undefined;
         return {
-          error:
-            part?.type === "text" ? part.text : "Не удалось создать эффект.",
+          error: part?.type === "text" ? part.text : "Could not create effect.",
         };
       },
     });

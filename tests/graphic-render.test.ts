@@ -53,6 +53,12 @@ test("graphic scenes export matching MP4 and poster in all three frame formats",
                 },
                 {
                   ...createLayer("chat"),
+                  statusLanguage:
+                    format === "9:16"
+                      ? undefined
+                      : format === "16:9"
+                        ? "en"
+                        : "pl",
                   x: 7,
                   y: 21,
                   width: 24,

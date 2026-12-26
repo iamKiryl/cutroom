@@ -54,3 +54,34 @@ test("dialogue errors use the UI locale independently of video text", async () =
   );
   assert.equal(result.error, "Line 2 — use “Name: message”.");
 });
+test("old errors, saved chat statuses and locale-specific time and counts", async () => {
+  const { legacyFailure, failureText } = await import(
+    "../src/i18n/generation.ts"
+  );
+  const { chatStatus } = await import("../src/i18n/content.ts");
+  const { formatSeconds } = await import("../src/i18n/format.ts");
+  assert.deepEqual(chatStatus(), chatStatus("ru"));
+  assert.equal(chatStatus("pl").typing, "pisze…");
+  assert.equal(chatStatus("en").typing, "typing…");
+  assert.equal(formatSeconds(1.25, "ru"), "1,25");
+  assert.equal(formatSeconds(1.25, "en"), "1.25");
+  const { createInstance } = await import("i18next");
+  const instance = createInstance();
+  await instance.init({ resources, lng: "ru", defaultNS: "editor" });
+  const messageCount = (count: number, lng: string) =>
+    instance.t("messageCount", { count, lng, ns: "editor" });
+  assert.deepEqual(
+    [1, 2, 11, 21].map((n) => messageCount(n, "ru")),
+    ["1 реплика", "2 реплики", "11 реплик", "21 реплика"],
+  );
+  assert.equal(messageCount(1, "en"), "1 message");
+  assert.equal(
+    legacyFailure(
+      "Не удалось применить правку объекта. Проверьте слой и его параметры.",
+    )?.code,
+    "edit",
+  );
+  const failure = { code: "unavailable", params: { status: 503 } } as const;
+  assert.deepEqual(legacyFailure(failureText(failure)), failure);
+  assert.equal(legacyFailure("Spróbuj innego efektu"), undefined);
+});

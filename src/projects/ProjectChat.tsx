@@ -117,7 +117,15 @@ export function ProjectChat({
         {attempt.status === "pending" && <p role="status">{t("creating")}</p>}
         {attempt.status === "failed" && (
           <>
-            <p role="alert">{attempt.error}</p>
+            <p role="alert">
+              {attempt.failure
+                ? i18n.t(attempt.failure.code, {
+                    ns: "generation",
+                    model: attempt.failure.params?.model ?? "",
+                    status: attempt.failure.params?.status ?? "",
+                  })
+                : attempt.error}
+            </p>
             {attempt.canRetry &&
               (attempt.baseVersionId
                 ? project.versions.some(

@@ -412,6 +412,7 @@ test("quota exhaustion is displayed as a failed attempt and makes no video", asy
   const state = await f.completed();
   assert.equal(state.video, null);
   assert.match(state.attempts[0].error ?? "", /лимит Gemini/);
+  assert.equal(state.attempts[0].failure?.code, "limit");
 });
 
 test("Gemini distinguishes a rejected request, invalid credentials and a missing model", async () => {
@@ -499,7 +500,12 @@ test("a hand edit saves independently of the generated plan and rejects stale or
   const payload = { videoId: first.submissionId, revision: 0, plan: draft };
   assert.equal((await f.request(path, f.other, payload, "PATCH")).status, 404);
   draft.scenes[0].durationInFrames = 60;
-  assert.equal((await f.request(path, f.owner, payload, "PATCH")).status, 400);
+  const invalidEdit = await f.request(path, f.owner, payload, "PATCH");
+  assert.equal(invalidEdit.status, 400);
+  assert.deepEqual((await invalidEdit.json()).validation, {
+    code: "effectTime",
+    params: { number: 1 },
+  });
   draft.scenes[0].durationInFrames = 120;
   draft.scenes[0].actions[1].startFrame = 103;
   draft.scenes[0].actions[1].endFrame = 120;
@@ -941,13 +947,13 @@ test("a Gemini 503 retries within the same submission and preserves the revision
         if (++modelCalls === 1) {
           assert.match(
             body.systemInstruction.parts[0].text,
-            /укажи enabled: true/u,
+            /Set enabled: true/u,
           );
           return geminiPlanResponse(timedPlan(f.materialIds));
         }
         assert.match(
           body.systemInstruction.parts[0].text,
-          /Сохрани все настройки эффектов/u,
+          /Preserve all unrelated effect settings/u,
         );
         assert.ok(actions.required.includes("cursorColor"));
         assert.equal(actions.properties.typingStyle, undefined);
@@ -956,9 +962,7 @@ test("a Gemini 503 retries within the same submission and preserves the revision
           /typingStyle|#173456|#dfac12/,
         );
         const original: EditablePlan = JSON.parse(
-          body.contents[0].parts[0].text.slice(
-            "Выбранный монтажный план: ".length,
-          ),
+          body.contents[0].parts[0].text.slice("Selected plan: ".length),
         );
         assert.ok(
           Buffer.byteLength(JSON.stringify(original)) <
@@ -1344,27 +1348,67 @@ test("graphic image layers require a local asset and protect it in version histo
   );
 });
 
-test("graphic object MCP edits retain layer identity, reject foreign focus and preserve prior versions", async (t) => {
-  const { materialId: _, ...scene } = titleScene("Mix", 300);
-  let objectId = "";
-  const f = await fixture(t, {
-    planner: createGeminiPlanner({
-      apiKey: "fixture",
-      model: "gemini-3.5-flash-lite",
-      request: async (_url, init) => {
-        const body = JSON.parse(String(init?.body));
-        const revising = !!objectId;
-        if (body.contents.length === 1) {
+for (const [create, revise, kind] of [
+  ["Сделай ретроплеер", "Поменяй цвет на жёлтый", "player"],
+  ["Make a retro player", "Make it yellow", "player"],
+  ["Сделай вращающуюся виниловую пластинку", "Поменяй цвет этикетки", "record"],
+  ["Create a winking emoji", "Make it yellow", "face"],
+  ["Сделай переписку на польском", "Поменяй цвет на жёлтый", "chat"],
+] as const) {
+  test(`MCP creation and revision: ${create}`, async (t) => {
+    const { materialId: _, ...scene } = titleScene("Mix", 300);
+    let objectId = "";
+    const f = await fixture(t, {
+      planner: createGeminiPlanner({
+        apiKey: "fixture",
+        model: "gemini-3.5-flash-lite",
+        request: async (_url, init) => {
+          const body = JSON.parse(String(init?.body));
+          const revising = !!objectId;
+          const instruction = body.systemInstruction.parts[0].text;
+          assert.match(instruction, /explicitly requested video language/);
+          assert.doesNotMatch(instruction, /[а-яё]/i);
+          assert.ok(
+            body.contents[0].parts
+              .at(-1)
+              .text.includes(revising ? revise : create),
+          );
+
+          assert.equal(body.contents.length, 1);
+          const [declaration] = body.tools[0].functionDeclarations;
+          assert.equal(declaration.name, "edit_object");
+          const fields = declaration.parametersJsonSchema.properties;
+          assert.deepEqual(fields.operation.enum, [
+            revising ? "update" : "add",
+          ]);
+          if (revising) assert.deepEqual(fields.objectId.enum, [objectId]);
+          else assert.deepEqual(fields.kind.enum, [kind]);
+          assert.equal("bars" in fields.changes.properties, kind === "player");
+
           if (revising)
             assert.ok(body.contents[0].parts.at(-1).text.includes(objectId));
           const args = {
             sceneId: scene.id,
             ...(revising
-              ? { operation: "update", objectId, changes: { color: "#fade00" } }
+              ? {
+                  operation: "update",
+                  objectId,
+                  changes: { color: "#fade00" },
+                }
               : {
                   operation: "add",
-                  kind: "player",
-                  changes: { text: "Sunlight" },
+                  kind,
+                  changes:
+                    kind === "chat"
+                      ? {
+                          statusLanguage: "pl",
+                          dialogue: "Ja: Cześć!\nMira: Hej!",
+                        }
+                      : kind === "player"
+                        ? { text: "Sunlight" }
+                        : kind === "record"
+                          ? { motion: "rotate", repeat: 4 }
+                          : { expression: "wink" },
                 }),
           };
           return Response.json({
@@ -1377,50 +1421,57 @@ test("graphic object MCP edits retain layer identity, reject foreign focus and p
               },
             ],
           });
-        }
-        const result = body.contents[2].parts[0].functionResponse.response;
-        objectId = result.layers[0].id;
-        return geminiPlanResponse({ scenes: [scene] });
-      },
-    }),
-  });
-  const send = (params: object) =>
-    f.request("/workspace/project/chat", f.owner, {
-      brief: "Сделай ретроплеер",
-      submissionId: randomUUID(),
-      ...params,
+        },
+      }),
     });
-  assert.equal((await send({ format: "1:1" })).status, 202);
-  const first = await f.completed();
-  assert.equal(
-    first.attempts.at(-1)?.status,
-    "succeeded",
-    first.attempts.at(-1)?.error ?? "",
-  );
-  const baseVersionId = first.video?.id;
-  assert.equal(
-    (
-      await send({
-        baseVersionId,
-        focus: { sceneId: scene.id, objectId: randomUUID() },
-      })
-    ).status,
-    400,
-  );
-  assert.equal(
-    (await send({ baseVersionId, focus: { sceneId: scene.id, objectId } }))
-      .status,
-    202,
-  );
-  const state = await f.completed();
-  assert.equal(state.versions.length, 2);
-  const [next, old] = state.versions.map(
-    (v) => editPlan(v.plan).scenes[0].graphic?.layers?.[0],
-  );
-  assert.equal(old?.text, "Sunlight");
-  assert.equal(next?.id, objectId);
-  assert.deepEqual(next, { ...old, color: "#fade00" });
-});
+    const send = (params: object) =>
+      f.request("/workspace/project/chat", f.owner, {
+        brief: objectId ? revise : create,
+        submissionId: randomUUID(),
+        ...params,
+      });
+    assert.equal((await send({ format: "1:1" })).status, 202);
+    const first = await f.completed();
+    assert.equal(
+      first.attempts.at(-1)?.status,
+      "succeeded",
+      first.attempts.at(-1)?.error ?? "",
+    );
+    const saved = editPlan(first.versions[0].plan).scenes[0];
+    assert.equal(saved.durationInFrames, 300);
+    objectId = saved.graphic?.layers?.[0].id ?? "";
+    assert.ok(objectId);
+    const baseVersionId = first.video?.id;
+    assert.equal(
+      (
+        await send({
+          baseVersionId,
+          focus: { sceneId: scene.id, objectId: randomUUID() },
+        })
+      ).status,
+      400,
+    );
+    assert.equal(
+      (await send({ baseVersionId, focus: { sceneId: scene.id, objectId } }))
+        .status,
+      202,
+    );
+    const state = await f.completed();
+    assert.equal(state.versions.length, 2);
+    const [next, old] = state.versions.map(
+      (v) => editPlan(v.plan).scenes[0].graphic?.layers?.[0],
+    );
+    assert.equal(old?.kind, kind);
+    if (kind === "chat") {
+      assert.equal(old?.dialogue, "Ja: Cześć!\nMira: Hej!");
+      assert.equal(old?.statusLanguage, "pl");
+    } else if (kind === "player") assert.equal(old?.text, "Sunlight");
+    else if (kind === "record") assert.equal(old?.repeat, 4);
+    else assert.equal(old?.expression, "wink");
+    assert.equal(next?.id, objectId);
+    assert.deepEqual(next, { ...old, color: "#fade00" });
+  });
+}
 test("a title cannot silently satisfy a player request", async (t) => {
   const { materialId: _, ...scene } = titleScene("Плеер", 300);
   const f = await fixture(t, {
@@ -1496,7 +1547,7 @@ test("new graphics bind Gemini's invalid scene UUIDs consistently and repair onl
         assert.equal(body.toolConfig.functionCallingConfig.mode, "NONE");
         if (rounds === 3)
           return geminiPlanResponse({ scenes: [{ ...scene, id: key }] });
-        assert.match(body.contents.at(-1).parts.at(-1).text, /ID сцен/);
+        assert.match(body.contents.at(-1).parts.at(-1).text, /scene IDs/);
         return geminiPlanResponse({
           scenes: [
             { ...scene, id: key },
@@ -1565,3 +1616,103 @@ test("an unsuccessful repair cannot save a partial or misdirected graphic plan",
   assert.equal(state.versions.length, 0);
   assert.match(state.attempts.at(-1)?.error ?? "", /параметры слоя/);
 });
+
+for (const repair of [true, false]) {
+  test(
+    repair
+      ? "conversation brief repairs a face-only result directly"
+      : "an empty plan cannot satisfy a conversation request",
+    async (t) => {
+      const { materialId: _, ...scene } = titleScene("", 300);
+      const blank = {
+        ...scene,
+        graphic: {
+          ...scene.graphic,
+          template: "blank",
+          title: "",
+          subtitle: "",
+        },
+      };
+      let round = 0;
+      const f = await fixture(t, {
+        planner: createGeminiPlanner({
+          apiKey: "fixture",
+          model: "gemini-3.5-flash-lite",
+          request: async (_url, init) => {
+            const body = JSON.parse(String(init?.body));
+            round++;
+            if (round <= 2) {
+              assert.deepEqual(
+                body.toolConfig.functionCallingConfig.allowedFunctionNames,
+                ["edit_object"],
+              );
+              const [tool] = body.tools[0].functionDeclarations;
+              assert.deepEqual(tool.parametersJsonSchema.properties.kind.enum, [
+                "chat",
+              ]);
+              assert.ok(
+                tool.parametersJsonSchema.properties.changes.required.includes(
+                  "dialogue",
+                ),
+              );
+              if (!repair) return geminiPlanResponse({ scenes: [blank] });
+              const args = {
+                operation: "add",
+                sceneId: scene.id,
+                ...(round === 1
+                  ? { kind: "face" }
+                  : {
+                      kind: "chat",
+                      changes: {
+                        dialogue: "Ola: Cześć! 🙂\\nJan: Hej! 🚀",
+                        typing: true,
+                        emojiMotion: true,
+                        statusLanguage: "pl",
+                      },
+                    }),
+              };
+              return Response.json({
+                candidates: [
+                  {
+                    finishReason: "STOP",
+                    content: {
+                      parts: [{ functionCall: { name: "edit_object", args } }],
+                    },
+                  },
+                ],
+              });
+            }
+            assert.fail("Unexpected plan reconstruction");
+          },
+        }),
+      });
+      await f.request("/workspace/project/chat", f.owner, {
+        brief: repair
+          ? "Создай анимированную переписку двух друзей на польском языке. Добавь эмодзи и эффект набора текста."
+          : "Create a conversation with emoji",
+        format: "9:16",
+        submissionId: randomUUID(),
+      });
+      const state = await f.completed();
+      if (!repair) {
+        assert.equal(state.attempts[0].failure?.code, "conversation");
+        assert.equal(state.versions.length, 0);
+        assert.equal(round, 2);
+        return;
+      }
+      assert.equal(
+        state.attempts[0].status,
+        "succeeded",
+        state.attempts[0].error ?? "",
+      );
+      const { scenes } = editPlan(state.versions[0].plan);
+      assert.equal(scenes.length, 1);
+      assert.equal(
+        scenes[0].graphic?.layers?.find((layer) => layer.kind === "chat")
+          ?.statusLanguage,
+        "pl",
+      );
+      assert.equal(round, 2);
+    },
+  );
+}
