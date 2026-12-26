@@ -1,4 +1,5 @@
 export const en = {
+  draftRequired: "Create a draft first.",
   internal: "Cutroom encountered an internal error.",
   invalid: "Invalid request.",
   file: "File not found.",
@@ -31,6 +32,7 @@ export const en = {
   requestFailed: "Couldn’t complete the request.",
 } as const;
 export const ru = {
+  draftRequired: "Сначала создайте черновик.",
   internal: "Внутренняя ошибка Cutroom.",
   invalid: "Некорректный запрос.",
   file: "Файл не найден.",

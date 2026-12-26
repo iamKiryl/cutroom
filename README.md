@@ -79,7 +79,7 @@ Me: I see you!
 
 The first speaker starts on the right. You can swap sides, change colors and themes, or disable the typing indicator and emoji animation. A conversation supports two speakers, up to 60 messages, 400 characters per message, and 4,000 characters in total. Blank lines are ignored.
 
-The conversation plays within the layer’s time span. **Fit to text** adjusts the entire scene duration to fit the messages. **Chat status language** controls the status text in the rendered conversation independently of the editor language.
+The conversation plays within the layer’s time span. **Fit to text** adjusts the entire scene duration to fit the messages. **Chat status language** sets the rendered status to English, Russian, or Polish independently of the editor language.
 
 ### Reusable presets and components
 
@@ -130,7 +130,7 @@ Drafts are private to the owner and administrators. Deleting a project after con
 
 Use **EN / RU** in the header to switch languages without reloading. The menu supports arrow keys, Enter, and Escape. On first launch, Cutroom uses the first supported browser language and falls back to English. It remembers your choice in that browser.
 
-New examples use the interface language at insertion time. Switching languages leaves existing video content intact. Older conversation layers retain Russian status labels. Some assistant messages and historical errors may still appear in Russian.
+New examples use the interface language at insertion time. Switching languages leaves existing video content intact. Older conversation layers retain Russian status labels. Write your brief in English or Russian in either interface. Specify a different language for the video when needed. For example, try “Create a two-person conversation in Polish.” Cutroom translates known system errors, including those in older projects. Free-form assistant replies and unrecognized historical messages keep their original wording.
 
 ## Development
 

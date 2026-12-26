@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { useCurrentFrame, useVideoConfig } from "remotion";
-import { en, ru } from "../i18n/content";
+import { chatStatus } from "../i18n/content";
 import { parseDialogue } from "./dialogue";
 import type { Layer } from "./layers";
 
@@ -148,8 +148,8 @@ export function Dialogue({
             </div>
             <div style={{ fontSize: ".7em", opacity: 0.68 }}>
               {waiting && current && !right(current.right)
-                ? (layer.statusLanguage === "en" ? en : ru).typing
-                : (layer.statusLanguage === "en" ? en : ru).online}
+                ? chatStatus(layer.statusLanguage).typing
+                : chatStatus(layer.statusLanguage).online}
             </div>
           </div>
         </div>

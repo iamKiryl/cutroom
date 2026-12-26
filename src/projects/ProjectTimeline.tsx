@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { displayLayer } from "../i18n/catalog";
+import { formatSeconds } from "../i18n/format.ts";
 import { beatFrames } from "../video/beat";
 import type { Layer } from "../video/layers";
 import ProjectPlayer, { type Target } from "../video/ProjectPlayer";
@@ -190,10 +191,11 @@ function Tracks({
   const names = new Map(materials.map((material) => [material.id, material]));
   const total = planDuration(plan);
   const frame = Math.max(0, Math.min(currentFrame, total - 1));
-  const endTime = (total / projectVideo.fps).toFixed(2);
-  const currentTime = (frame / projectVideo.fps)
-    .toFixed(2)
-    .padStart(endTime.length, "0");
+  const endTime = formatSeconds(total / projectVideo.fps, i18n.language);
+  const currentTime = formatSeconds(
+    frame / projectVideo.fps,
+    i18n.language,
+  ).padStart(endTime.length, "0");
   let position = 0;
   const scenes = plan.scenes.map((scene) => {
     const start = position;

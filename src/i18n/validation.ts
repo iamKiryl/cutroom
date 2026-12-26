@@ -69,3 +69,5 @@ export type Validation = (
 ) => string;
 export const defaultValidation: Validation = (key, params) =>
   ru[key].replace("{{number}}", String(params?.number));
+export const englishValidation: Validation = (key, params) =>
+  en[key].replace("{{number}}", String(params?.number));

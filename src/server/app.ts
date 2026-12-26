@@ -33,9 +33,9 @@ import {
 
 class HttpError extends Error {
   readonly status: number;
-  readonly code?: ErrorCode;
+  readonly code: ErrorCode;
 
-  constructor(status: number, message: string, code?: ErrorCode) {
+  constructor(status: number, message: string, code: ErrorCode) {
     super(message);
     this.status = status;
     this.code = code;
@@ -122,7 +122,9 @@ export function createApp(
       ["POST", "PATCH", "DELETE"].includes(req.method) &&
       req.get("origin") !== origin
     ) {
-      return next(new HttpError(403, "Недопустимый источник запроса."));
+      return next(
+        new HttpError(403, "Недопустимый источник запроса.", "invalid"),
+      );
     }
     next();
   });
@@ -286,14 +288,22 @@ export function createApp(
     const projectId = req.params.id;
     const authorize = () => requireEditor(req, projectId);
     if (authorize().preview === "audio-player")
-      throw new HttpError(409, "Создайте черновик, чтобы сгенерировать ролик.");
+      throw new HttpError(
+        409,
+        "Создайте черновик, чтобы сгенерировать ролик.",
+        "draftRequired",
+      );
     const result = submitVideo(projectId, req.body, authorize);
     res.status(result.status).json(result.body);
   });
   app.patch("/api/workspace/:id/video", (req, res) => {
     const { id, preview } = requireEditor(req, req.params.id);
     if (preview === "audio-player")
-      throw new HttpError(409, "Создайте черновик, чтобы сохранить монтаж.");
+      throw new HttpError(
+        409,
+        "Создайте черновик, чтобы сохранить монтаж.",
+        "draftRequired",
+      );
     const result = saveVideoEdit(db, id, req.body);
     res.status(result.status).json(result.body);
   });
@@ -431,7 +441,7 @@ export function createApp(
     res.type(file.mime).send(Buffer.from(file.bytes));
   });
   app.use("/api", (_req, _res, next) =>
-    next(new HttpError(404, "Маршрут не найден.")),
+    next(new HttpError(404, "Маршрут не найден.", "file")),
   );
 
   if (serveClient) {

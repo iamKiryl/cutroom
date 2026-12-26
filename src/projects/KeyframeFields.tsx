@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { formatSeconds } from "../i18n/format.ts";
 import {
   frameOf,
   keyLimit,
@@ -24,10 +25,11 @@ export function KeyframeFields({
   seek: (n: number) => void;
   save: (layer: Layer) => void;
 }) {
-  const { t } = useTranslation("editor");
+  const { t, i18n } = useTranslation("editor");
   const points = layer.keys ?? [];
   const exact = points.find((k) => k.at === at);
-  const time = (n: number) => (n / projectVideo.fps).toFixed(2);
+  const time = (n: number) =>
+    formatSeconds(n / projectVideo.fps, i18n.language);
   const jump = (t: number) => seek(frameOf(layer, t, frames));
   const previous = points.filter((k) => k.at < at).at(-1),
     next = points.find((k) => k.at > at);
