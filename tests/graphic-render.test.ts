@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { getVideoMetadata } from "@remotion/renderer";
+import { getVideoMetadata, RenderInternals } from "@remotion/renderer";
 import sharp from "sharp";
 import { renderVideo } from "../src/server/render-video.ts";
 import { snapshot } from "../src/video/keyframes.ts";
@@ -216,4 +216,88 @@ test("soundtrack is encoded in the MP4 across a scene boundary", {
   assert.ok(
     video.durationInSeconds && Math.abs(video.durationInSeconds - 1) < 1 / 30,
   );
+});
+
+test("uploaded PCM source is trimmed and rendered into AAC", {
+  timeout: 90000,
+}, async (t) => {
+  const { pcmWav } = await import("../src/video/uploaded-audio.ts");
+  const output = await mkdtemp(join(tmpdir(), "cutroom-upload-audio-"));
+  t.after(() => rm(output, { recursive: true, force: true }));
+  const id = randomUUID();
+  const samples = Float32Array.from({ length: 44100 * 2 }, (_, i) =>
+    i >= 44100 ? 0.12 * Math.sin((i * 2 * Math.PI * 440) / 44100) : 0,
+  );
+  await renderVideo(
+    {
+      format: "1:1",
+      audio: {
+        style: "upload",
+        assetId: id,
+        durationFrames: 60,
+        startFrame: 30,
+        firstBeatFrame: 30,
+        bpm: 120,
+        volume: 80,
+        sync: true,
+      },
+      scenes: [
+        {
+          id: randomUUID(),
+          materialId: null,
+          durationInFrames: 30,
+          actions: [],
+          graphic: {
+            template: "blank",
+            title: "",
+            subtitle: "",
+            background: "#15151a",
+            placement: "center",
+          },
+        },
+      ],
+    },
+    [{ id, mime: "audio/wav", bytes: new Uint8Array(pcmWav([samples])) }],
+    output,
+    AbortSignal.timeout(60000),
+  );
+  const metadata = await getVideoMetadata(join(output, "video.mp4"));
+  assert.equal(metadata.audioCodec, "aac");
+  const audioFile = join(output, "decoded.wav");
+  await RenderInternals.callFf({
+    bin: "ffmpeg",
+    args: [
+      "-i",
+      join(output, "video.mp4"),
+      "-vn",
+      "-ac",
+      "1",
+      "-ar",
+      "44100",
+      "-c:a",
+      "pcm_s16le",
+      audioFile,
+    ],
+    indent: false,
+    logLevel: "error",
+    binariesDirectory: null,
+    cancelSignal: undefined,
+  });
+  const decoded = await readFile(audioFile);
+  let peak = 0;
+  for (let offset = 12; offset + 8 <= decoded.length; ) {
+    const length = decoded.readUInt32LE(offset + 4);
+    if (decoded.toString("ascii", offset, offset + 4) === "data") {
+      for (
+        let i = offset + 8;
+        i + 1 < Math.min(decoded.length, offset + 8 + length);
+        i += 2
+      )
+        peak = Math.max(peak, Math.abs(decoded.readInt16LE(i)));
+      break;
+    }
+    offset += 8 + length + (length % 2);
+  }
+  assert.ok(peak > 1000, `Expected audible trimmed segment, peak ${peak}`);
+  assert.ok(Math.abs((metadata.durationInSeconds ?? 0) - 1) < 1 / 30);
 });

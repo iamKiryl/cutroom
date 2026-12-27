@@ -10,6 +10,7 @@ import type {
   ProjectCard,
   PublishedProject,
 } from "../projects/types.ts";
+import { maxAudioBytes, wavFrames } from "../video/uploaded-audio.ts";
 import {
   allowLogin,
   authenticate,
@@ -263,7 +264,7 @@ export function createApp(
     const materials = (
       db
         .prepare(
-          "SELECT id, name FROM materials WHERE project_id = ? ORDER BY rowid",
+          "SELECT id, name FROM materials WHERE project_id = ? AND mime LIKE 'image/%' ORDER BY rowid",
         )
         .all(id) as Pick<Material, "id" | "name">[]
     ).map((item) => ({
@@ -272,7 +273,32 @@ export function createApp(
       usage: usage.get(item.id) ?? null,
       url: `/api/workspace/${id}/materials/${item.id}`,
     }));
+    const audioAssets = (
+      db
+        .prepare(
+          "SELECT id, name, substr(bytes,1,44) AS bytes, length(bytes) AS totalBytes FROM materials WHERE project_id=? AND mime='audio/wav' ORDER BY rowid",
+        )
+        .all(id) as {
+        id: string;
+        name: string;
+        bytes: Uint8Array;
+        totalBytes: number;
+      }[]
+    ).flatMap((asset) => {
+      const durationFrames = wavFrames(asset.bytes, 30, asset.totalBytes);
+      return durationFrames
+        ? [
+            {
+              id: asset.id,
+              name: asset.name,
+              durationFrames,
+              url: `/api/workspace/${id}/materials/${asset.id}`,
+            },
+          ]
+        : [];
+    });
     res.json({
+      ...(audioAssets.length ? { audioAssets } : {}),
       id,
       title,
       author,
@@ -370,6 +396,43 @@ export function createApp(
       res.status(201).json({ uploaded: images.length });
     },
   );
+  app.post<{ id: string }>(
+    "/api/workspace/:id/audio",
+    (req, _res, next) => {
+      requireEditor(req, req.params.id);
+      next();
+    },
+    multer({
+      storage: multer.memoryStorage(),
+      defParamCharset: "utf8",
+      limits: { fileSize: maxAudioBytes, files: 1, fields: 1 },
+    }).single("audio"),
+    (req, res) => {
+      const { id } = requireEditor(req, req.params.id);
+      const bytes = req.file?.buffer;
+      const durationFrames = bytes && wavFrames(bytes);
+      if (!bytes || !durationFrames)
+        throw new HttpError(400, "Invalid audio", "audioInvalid");
+      const assetId = randomUUID();
+      const name =
+        typeof req.body?.name === "string"
+          ? req.body.name.slice(0, 200)
+          : "Audio";
+      db.prepare("INSERT INTO materials VALUES (?, ?, ?, ?, ?)").run(
+        assetId,
+        id,
+        name,
+        "audio/wav",
+        bytes,
+      );
+      res.status(201).json({
+        id: assetId,
+        name,
+        durationFrames,
+        url: `/api/workspace/${id}/materials/${assetId}`,
+      });
+    },
+  );
   app.delete("/api/workspace/:id/materials/:material", (req, res) => {
     const { id } = requireEditor(req, req.params.id);
     const material = req.params.material;
@@ -438,6 +501,28 @@ export function createApp(
       | undefined;
     if (!file)
       throw new HttpError(404, "Изображение не найдено.", "imageMissing");
+    if (file.mime === "audio/wav") {
+      res.set("Accept-Ranges", "bytes");
+      const length = file.bytes.byteLength;
+      const range = req.range(length);
+      if (range === -1) {
+        res.set("Content-Range", `bytes */${length}`).status(416).end();
+        return;
+      }
+      if (
+        Array.isArray(range) &&
+        range.type === "bytes" &&
+        range.length === 1
+      ) {
+        const { start, end } = range[0];
+        res
+          .status(206)
+          .set("Content-Range", `bytes ${start}-${end}/${length}`)
+          .type(file.mime)
+          .send(Buffer.from(file.bytes.subarray(start, end + 1)));
+        return;
+      }
+    }
     res.type(file.mime).send(Buffer.from(file.bytes));
   });
   app.use("/api", (_req, _res, next) =>
@@ -458,7 +543,7 @@ export function createApp(
       res.status(error.status).json({ error: error.message, code: error.code });
     } else if (error instanceof multer.MulterError) {
       res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({
-        code: "upload",
+        code: _req.path.endsWith("/audio") ? "audioInvalid" : "upload",
         error: "Загрузите до двух изображений за раз, до 10 МБ каждое.",
       });
     } else if (error.status === 416) {

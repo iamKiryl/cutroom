@@ -1716,3 +1716,88 @@ for (const repair of [true, false]) {
     },
   );
 }
+
+test("uploaded audio stays private, separate from images and referenced by saved versions", async (t) => {
+  const { pcmWav } = await import("../src/video/uploaded-audio.ts");
+  const f = await fixture(t, {});
+  const root = "/workspace/project";
+  const form = new FormData();
+  form.append(
+    "audio",
+    new Blob([pcmWav([new Float32Array(44100 * 2)])], { type: "audio/wav" }),
+    "sample.wav",
+  );
+  form.append("name", "Test.wav");
+  assert.equal((await f.request(`${root}/audio`, f.other, form)).status, 404);
+  const response = await f.request(`${root}/audio`, f.owner, form);
+  assert.equal(response.status, 201);
+  const asset = await response.json();
+  assert.equal(asset.durationFrames, 60);
+  const range = await f.request(
+    `${root}/materials/${asset.id}`,
+    f.owner,
+    undefined,
+    "GET",
+    { Range: "bytes=0-43" },
+  );
+  assert.equal(range.status, 206);
+  assert.equal((await range.arrayBuffer()).byteLength, 44);
+  assert.equal(range.headers.get("content-range"), "bytes 0-43/176444");
+  assert.equal(
+    (
+      await f.request(
+        `${root}/materials/${asset.id}`,
+        f.owner,
+        undefined,
+        "GET",
+        { Range: "bytes=999999-" },
+      )
+    ).status,
+    416,
+  );
+  const project = await f.workspace();
+  assert.equal(project.audioAssets?.[0].id, asset.id);
+  assert.ok(!project.materials.some((m) => m.id === asset.id));
+  const plan = {
+    scenes: [titleScene("Audio", 30)],
+    audio: {
+      style: "upload",
+      assetId: asset.id,
+      durationFrames: 60,
+      startFrame: 15,
+      firstBeatFrame: 3,
+      bpm: 120,
+      volume: 50,
+      sync: true,
+    },
+  };
+  const save = (plan: object) =>
+    f.request(
+      `${root}/video`,
+      f.owner,
+      { videoId: null, revision: 0, plan },
+      "PATCH",
+    );
+  assert.equal(
+    (await save({ ...plan, audio: { ...plan.audio, durationFrames: 59 } }))
+      .status,
+    400,
+  );
+  assert.equal((await save(plan)).status, 200);
+  assert.deepEqual((await f.workspace()).video?.plan.audio, plan.audio);
+  assert.equal(
+    (await f.request(`${root}/materials/${asset.id}`, f.other)).status,
+    404,
+  );
+  assert.equal(
+    (
+      await f.request(
+        `${root}/materials/${asset.id}`,
+        f.owner,
+        undefined,
+        "DELETE",
+      )
+    ).status,
+    409,
+  );
+});

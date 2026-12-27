@@ -1,4 +1,5 @@
 export const en = {
+  audioInvalid: "Choose a valid audio file up to five minutes long.",
   draftRequired: "Create a draft first.",
   internal: "Cutroom encountered an internal error.",
   invalid: "Invalid request.",
@@ -32,6 +33,7 @@ export const en = {
   requestFailed: "Couldn’t complete the request.",
 } as const;
 export const ru = {
+  audioInvalid: "Выберите корректный аудиофайл длительностью до пяти минут.",
   draftRequired: "Сначала создайте черновик.",
   internal: "Внутренняя ошибка Cutroom.",
   invalid: "Некорректный запрос.",

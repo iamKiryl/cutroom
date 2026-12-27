@@ -10,7 +10,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { displayLayer } from "../i18n/catalog";
 import { formatSeconds } from "../i18n/format.ts";
-import { beatFrames } from "../video/beat";
+import { audibleFrames, beatFrames, beatOrigin } from "../video/beat";
 import type { Layer } from "../video/layers";
 import ProjectPlayer, { type Target } from "../video/ProjectPlayer";
 import {
@@ -45,7 +45,7 @@ import {
   type TimelineSelection as Selection,
   sceneOffset,
 } from "./timeline-edit";
-import type { Material } from "./types";
+import type { AudioAsset, Material } from "./types";
 
 function newGraphicScene(
   template: NonNullable<Scene["graphic"]>["template"],
@@ -318,21 +318,24 @@ function Tracks({
             <>
               <strong>♫ {plan.audio.bpm}</strong>
               <div className="beat-track">
-                {beatFrames(total, plan.audio.bpm, projectVideo.fps).map(
-                  (mark, i) => (
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      key={mark}
-                      aria-label={t("beat", {
-                        number: i + 1,
-                        time: seconds(mark),
-                      })}
-                      style={{ left: `${(100 * mark) / total}%` }}
-                      onClick={() => seek(mark)}
-                    />
-                  ),
-                )}
+                {beatFrames(
+                  audibleFrames(plan.audio, total),
+                  plan.audio.bpm,
+                  projectVideo.fps,
+                  beatOrigin(plan.audio),
+                ).map((mark, i) => (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    key={mark}
+                    aria-label={t("beat", {
+                      number: i + 1,
+                      time: seconds(mark),
+                    })}
+                    style={{ left: `${(100 * mark) / total}%` }}
+                    onClick={() => seek(mark)}
+                  />
+                ))}
               </div>
             </>
           )}
@@ -410,6 +413,8 @@ export default function ProjectTimeline({
   viewerId,
   video,
   materials,
+  audioAssets,
+  refreshAssets,
   onDirty,
   onSaved,
   onBack,
@@ -423,6 +428,8 @@ export default function ProjectTimeline({
   viewerId?: string;
   video?: ProjectVideo;
   materials: Material[];
+  audioAssets: AudioAsset[];
+  refreshAssets: () => Promise<void>;
   onDirty: (dirty: boolean) => void;
   onSaved: (id: string) => Promise<void>;
   onBack?: () => void;
@@ -906,7 +913,14 @@ export default function ProjectTimeline({
   }
 
   if (readOnly)
-    return <ProjectPlayer player={player} plan={plan} materials={materials} />;
+    return (
+      <ProjectPlayer
+        player={player}
+        plan={plan}
+        materials={materials}
+        audioAssets={audioAssets}
+      />
+    );
 
   return (
     <div className="project-video-editor">
@@ -929,6 +943,7 @@ export default function ProjectTimeline({
             player={player}
             plan={plan}
             materials={materials}
+            audioAssets={audioAssets}
             editing={!viewing}
             canvas={
               viewing || busy || playing || !scene?.graphic
@@ -965,6 +980,9 @@ export default function ProjectTimeline({
                 <AudioFields
                   frames={total}
                   audio={plan.audio}
+                  assets={audioAssets}
+                  projectId={projectId}
+                  refreshAssets={refreshAssets}
                   selected={chosen}
                   change={(audio) => edit({ ...plan, audio })}
                   changeRhythm={(rhythm) =>

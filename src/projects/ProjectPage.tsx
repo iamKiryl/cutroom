@@ -361,6 +361,8 @@ export function ProjectPage({
                   projectId={editing.id}
                   video={version}
                   materials={editing.materials}
+                  audioAssets={editing.audioAssets ?? []}
+                  refreshAssets={refresh}
                   onDirty={setHasUnsavedEdit}
                   onSaved={async (savedId) => {
                     setLocalSave({ id: savedId, editorKey });

@@ -102,6 +102,10 @@ Choose **Neon** or **Drums** in **Audio**, enter a tempo from 60 to 200 BPM, and
 
 **Sync to beat** applies to bounce, shake, and glow across scenes. Disable it to use each layer’s repeat settings. These effects can run alongside the main motion and entrance or exit transitions. Setting volume to 0% keeps beat synchronization and exports a silent MP4. **No music** also removes the beat grid. Custom music uploads are not yet supported.
 
+### Import your own audio
+
+Open **Properties → Audio → Upload audio** and select an MP3 or WAV file up to five minutes long (mono or stereo). The browser converts it to 44.1 kHz PCM for consistent preview and export. Use **Start in track (s)** to trim the beginning, **First beat in track (s)** to locate the first beat in the original file, and **Tempo, BPM** to set the beat spacing. The timeline displays only beats inside the audible portion. A shorter track ends naturally. Saved versions retain their audio source and alignment.
+
 ## Optional Gemini assistant
 
 1. Create a key in [Google AI Studio](https://aistudio.google.com/api-keys). Check the project’s billing and quota settings before use.

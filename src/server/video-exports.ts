@@ -168,6 +168,9 @@ export function createVideoExports(
               ...new Set([
                 ...version.materialIds,
                 ...layerAssets(version.plan),
+                ...(version.plan.audio?.style === "upload"
+                  ? [version.plan.audio.assetId]
+                  : []),
               ]),
             ].map(
               (id) =>

@@ -21,6 +21,12 @@ export type Material = {
   url: string;
   usage: "saved" | "pending" | null;
 };
+export type AudioAsset = {
+  id: string;
+  name: string;
+  url: string;
+  durationFrames: number;
+};
 export type VideoAttempt = {
   submissionId: string;
   baseVersionId: string | null;
@@ -48,6 +54,7 @@ export type VideoExport = {
 export type Workspace = ProjectCard & {
   preview: PublishedProject["preview"] | null;
   materials: Material[];
+  audioAssets?: AudioAsset[];
   attempts: VideoAttempt[];
   video: ProjectVideo | null;
   versions: VideoVersion[];
