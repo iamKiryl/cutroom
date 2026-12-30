@@ -127,7 +127,7 @@ export function ProjectPage({
     "properties" | "chat" | "materials" | "versions" | "project" | ""
   >("properties");
   const [format, setFormat] = useState<FrameFormat>("9:16");
-  const [help, setHelp] = useState(false);
+  const [help, setHelp] = useState<"tour" | "commands" | null>(null);
   const [viewing, setViewing] = useState(false);
   const [manualProjectId, setManualProjectId] = useState<string>();
   const [hasUnsavedEdit, setHasUnsavedEdit] = useState(false);
@@ -349,6 +349,7 @@ export function ProjectPage({
                 <button
                   type="button"
                   key={name}
+                  data-tab={name}
                   aria-expanded={name === activePanel}
                   onClick={() =>
                     setPanel(name === activePanel && hasEditor ? "" : name)
@@ -363,7 +364,7 @@ export function ProjectPage({
                   className="open-help"
                   aria-label={t("help")}
                   title={`${t("help")} (?)`}
-                  onClick={() => setHelp(true)}
+                  onClick={() => setHelp("tour")}
                 >
                   <span>{t("help")}</span> <kbd>?</kbd>
                 </button>

@@ -592,7 +592,11 @@ export function LayerInspector({
               {timing("end")}
             </div>
             {range && (frame < range.start || frame >= range.end) && (
-              <button type="button" onClick={() => seekFrame(range.start)}>
+              <button
+                className="locate-layer"
+                type="button"
+                onClick={() => seekFrame(range.start)}
+              >
                 {common("outside")}
               </button>
             )}

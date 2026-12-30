@@ -35,7 +35,8 @@ import {
 import { graphicSchema } from "../video/project-schema";
 import { AudioFields } from "./AudioFields";
 import { api, errorMessage, json } from "./api";
-import { EditorHelp } from "./EditorHelp";
+import { CommandPalette } from "./CommandPalette";
+import { EditorTour } from "./EditorTour";
 import { FrameFormatField } from "./FrameFormatField";
 import { LayerInspector } from "./LayerInspector";
 import { layerRange, retimeLayer } from "./layer-time";
@@ -499,8 +500,8 @@ export default function ProjectTimeline({
   onSaved: (id: string) => Promise<void>;
   onBack?: () => void;
   viewing: boolean;
-  help: boolean;
-  setHelp: (visible: boolean) => void;
+  help: "tour" | "commands" | null;
+  setHelp: (visible: "tour" | "commands" | null) => void;
   openPreview: () => void;
   closePanel: () => boolean;
   initialFormat: NonNullable<EditablePlan["format"]>;
@@ -667,7 +668,7 @@ export default function ProjectTimeline({
         return;
       if (e.key === "?" || ((e.metaKey || e.ctrlKey) && e.code === "KeyK")) {
         e.preventDefault();
-        setHelp(true);
+        setHelp(e.key === "?" ? "tour" : "commands");
         return;
       }
       if (e.key === "Escape") {
@@ -1030,9 +1031,10 @@ export default function ProjectTimeline({
 
   return (
     <div className="project-video-editor">
-      {help && (
-        <EditorHelp
-          close={() => setHelp(false)}
+      {help === "tour" && <EditorTour close={() => setHelp(null)} />}
+      {help === "commands" && (
+        <CommandPalette
+          close={() => setHelp(null)}
           commands={[
             { label: common("preview"), run: openPreview },
             { label: common("properties"), run: showProperties },

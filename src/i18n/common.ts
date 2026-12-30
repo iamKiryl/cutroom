@@ -2,17 +2,44 @@ export const en = {
   help: "Help",
   search: "Search commands",
   noResult: "No matching commands",
-  lesson: "Practice on a sample scene",
-  lessonNote: "Your project stays untouched.",
-  lessonSelect: "Select the title on the canvas.",
-  lessonWrite: "Change the title below.",
-  lessonMove: "Drag the title or use the arrow buttons.",
-  lessonDone:
-    "Done! In your project, drag the layer edges on the timeline to trim it.",
-  left: "Move left",
-  right: "Move right",
+  closeSearch: "Close search",
   closeHelp: "Close help",
-  practiceTitle: "Hello, Cutroom",
+  tourBack: "Back",
+  tourNext: "Next",
+  tourDone: "Finish",
+  tourLocate: "Where is my layer?",
+  tipLocate:
+    "This frame is outside the selected layer’s time range. After closing Help, use this button to jump to its first frame.",
+  tourKeys: "Animate a change",
+  tipKeys:
+    "Add a keyframe here, move the playhead forward, then drag the object. Cutroom adds the next keyframe and animates the movement.",
+  tourCanvas: "The canvas",
+  tipCanvas:
+    "Select an object to move it. Drag the corner to resize it. Double-click a title to edit its text.",
+  tourBlocks: "Add your first object",
+  tipBlocks:
+    "Choose a block to place it on the canvas. Scroll down for text and shapes.",
+  tourLayers: "Choose a layer",
+  tipLayers:
+    "Select a layer here, even if another object covers it. Its settings appear below and its timing appears on the timeline.",
+  tourProperties: "Object settings",
+  tipProperties:
+    "Open this panel to change the selected object. Click the tab again to give the canvas more space.",
+  tourTime: "Find a frame",
+  tipTime:
+    "Drag the slider to scrub through the video. The time on the right shows where a new effect will start.",
+  tourTrack: "When the layer appears",
+  tipTrack:
+    "Drag the middle to move the whole layer. Pull the edges to trim it. For precise timing, enter seconds in Properties.",
+  tourScenes: "Arrange scenes",
+  tipScenes:
+    "Click a scene to jump to its start. Drag its middle to reorder scenes or its right edge to change the duration.",
+  tourMode: "Watch your edit",
+  tipMode:
+    "Preview hides the tools. Press Esc to return to your original frame, or pause and choose “Edit this frame” to work there.",
+  tourSave: "Save a version",
+  tipSave:
+    "Save your changes here before exporting. Open Versions & export to create an MP4. Use Ctrl or ⌘ + K to search commands.",
   groupPath: "Group",
   lockedHint: "Unlock this layer to edit it.",
   hiddenHint: "Show the layer to see it on the canvas.",
@@ -23,8 +50,6 @@ export const en = {
   layerTrack: "Layer",
   layerTitle: "Layer · {{name}}",
   keyHint: "Position and size changes affect the current keyframe.",
-  helpTip:
-    "Select a layer to edit its timing. Double-click text on the canvas to rename it. Esc returns from preview.",
   groupBack: "Show group layers",
   outside: "Go to the visible part of the layer",
   language: "Language",
@@ -76,17 +101,44 @@ export const ru = {
   help: "Помощь",
   search: "Поиск команд",
   noResult: "Команды не найдены",
-  lesson: "Попробовать на учебной сцене",
-  lessonNote: "Ваш проект останется без изменений.",
-  lessonSelect: "Выберите заголовок на холсте.",
-  lessonWrite: "Измените текст в поле ниже.",
-  lessonMove: "Перетащите заголовок или нажмите стрелку.",
-  lessonDone:
-    "Готово! В проекте потяните за края слоя на шкале времени, чтобы обрезать его.",
-  left: "Сдвинуть влево",
-  right: "Сдвинуть вправо",
+  closeSearch: "Закрыть поиск",
   closeHelp: "Закрыть помощь",
-  practiceTitle: "Привет, Cutroom",
+  tourBack: "Назад",
+  tourNext: "Далее",
+  tourDone: "Готово",
+  tourLocate: "Где мой слой?",
+  tipLocate:
+    "В этом кадре выбранный слой не виден. Закройте помощь и нажмите эту кнопку, чтобы перейти к первому кадру слоя.",
+  tourKeys: "Как создать движение",
+  tipKeys:
+    "Здесь добавьте ключевой кадр. Переместите бегунок вперёд и перетащите объект. Cutroom добавит второй ключевой кадр и покажет движение между ними.",
+  tourCanvas: "Холст",
+  tipCanvas:
+    "Выберите объект и перетащите его. За угол можно менять размер. Дважды нажмите на заголовок, чтобы изменить текст.",
+  tourBlocks: "Добавьте первый объект",
+  tipBlocks:
+    "Выберите блок, чтобы добавить его на холст. Ниже в списке есть текст и фигуры.",
+  tourLayers: "Выберите слой",
+  tipLayers:
+    "Здесь можно выбрать слой, даже если его перекрывает другой объект. Ниже появятся свойства, а на шкале времени — полоса слоя.",
+  tourProperties: "Свойства объекта",
+  tipProperties:
+    "Откройте панель для настройки выбранного объекта. Нажмите ещё раз, чтобы освободить место для холста.",
+  tourTime: "Найдите нужный кадр",
+  tipTime:
+    "Перетащите бегунок, чтобы найти кадр. Справа указано время, с которого начнётся новый эффект.",
+  tourTrack: "Когда виден слой",
+  tipTrack:
+    "Тяните за середину, чтобы сдвинуть слой целиком. За края можно менять начало и конец. Точное время задаётся в секундах в «Свойствах».",
+  tourScenes: "Порядок сцен",
+  tipScenes:
+    "Нажмите на сцену, чтобы перейти к её началу. Перетащите середину для перестановки сцен или правый край для изменения длительности.",
+  tourMode: "Посмотрите результат",
+  tipMode:
+    "«Просмотр» скрывает инструменты. Esc вернёт к исходному кадру. Чтобы продолжить с другого места, поставьте на паузу и выберите «Редактировать этот кадр».",
+  tourSave: "Сохраните версию",
+  tipSave:
+    "Сохраните изменения здесь. Затем откройте «Версии и экспорт», чтобы создать MP4. Поиск команд открывается по Ctrl или ⌘ + K.",
   groupPath: "Группа",
   lockedHint: "Разблокируйте слой для редактирования.",
   hiddenHint: "Включите видимость слоя, чтобы увидеть его на холсте.",
@@ -97,8 +149,6 @@ export const ru = {
   layerTrack: "Слой",
   layerTitle: "Слой · {{name}}",
   keyHint: "Изменения положения и размера записываются в ключевой кадр.",
-  helpTip:
-    "Выберите слой для настройки времени. Дважды нажмите на текст на холсте для правки. Esc возвращает из просмотра.",
   groupBack: "Показать слои группы",
   outside: "Перейти к видимой части слоя",
   language: "Язык",

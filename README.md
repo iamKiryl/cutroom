@@ -57,7 +57,7 @@ Choose the aspect ratio before starting a new canvas. **Create manually** opens 
 
 Select a layer to see its track. Drag the middle to move it, drag either edge to trim it, or enter **Start (s)** and **End (s)** relative to the scene. The end time is exclusive. Keyframes move and scale with the layer. The scene and group links above the layer list let you step back out of a selection.
 
-Open **Help** with **?** or **Ctrl/⌘ K** outside a text field. Search for a command or layer, or choose **Practice on a sample scene** for a short exercise that leaves your project untouched.
+Choose **Help** or press **?** for a guided tour of the current editor. Use the arrow keys to step through highlighted controls and Escape to exit. Open command and layer search separately with **Ctrl/⌘ K** outside a text field.
 
 ### Screenshots and effects
 
