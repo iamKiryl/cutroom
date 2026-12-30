@@ -54,10 +54,10 @@ export function createVideoChat(
     const { brief, submissionId } = parsed.data;
     const input = parsed.data;
     const selectImage = db.prepare(
-      "SELECT id, bytes FROM materials WHERE project_id = ? AND id = ?",
+      "SELECT id, bytes FROM materials WHERE project_id = ? AND id = ? AND mime LIKE 'image/%'",
     );
     const hasMaterial = db.prepare(
-      "SELECT 1 FROM materials WHERE project_id = ? AND id = ?",
+      "SELECT 1 FROM materials WHERE project_id = ? AND id = ? AND mime LIKE 'image/%'",
     );
     const deadline = Date.now() + timeoutMs;
 

@@ -36,18 +36,20 @@ export const renderVideo: RenderVideo = async (
       await Promise.all(
         images.map(async ({ id, mime, bytes }, index) => {
           const extension =
-            mime === "image/png"
-              ? "png"
-              : mime === "image/jpeg"
-                ? "jpeg"
-                : "webp";
+            mime === "audio/wav"
+              ? "wav"
+              : mime === "image/png"
+                ? "png"
+                : mime === "image/jpeg"
+                  ? "jpeg"
+                  : "webp";
           const name = `image-${index}.${extension}`;
           await writeFile(join(publicDir, name), bytes);
           return [id, name];
         }),
       ),
     );
-    if (plan.audio?.volume) {
+    if (plan.audio?.volume && plan.audio.style !== "upload") {
       files.beat = "beat.wav";
       await writeFile(
         join(publicDir, files.beat),

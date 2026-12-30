@@ -33,7 +33,7 @@ import {
   transitionStyle,
   transitionTimes,
 } from "../video/layers";
-import type { FrameFormat } from "../video/project-plan";
+import { type FrameFormat, projectVideo } from "../video/project-plan";
 import { BlockCard } from "./BlockCard";
 import { ComponentBuilder } from "./ComponentBuilder";
 import { DialogueFields } from "./DialogueFields";
@@ -47,9 +47,11 @@ import {
   importBlock,
   readPresets,
 } from "./layer-presets";
+import { layerRange, retimeLayer } from "./layer-time";
 import type { Material } from "./types";
 
 export function LayerInspector({
+  sceneNumber,
   layers,
   player,
   offset,
@@ -63,6 +65,7 @@ export function LayerInspector({
   commit,
   materials,
 }: {
+  sceneNumber: number;
   layers: Layer[];
   player: RefObject<PlayerRef | null>;
   offset: number;
@@ -105,6 +108,9 @@ export function LayerInspector({
       setNotice("presetError");
     }
   }
+  const { t: common } = useTranslation("common");
+  const { t: timeline } = useTranslation("timeline");
+  const [group, setGroup] = useState<string>();
   const [adding, setAdding] = useState(false);
   const index = layers.findIndex((l) => l.id === selected);
   const source = layers[index];
@@ -130,6 +136,55 @@ export function LayerInspector({
   }, [player, offset, frames]);
   const at = source ? keyAtFrame(source, frame, frames) : 0;
   const layer = source ? sample(source, at) : source;
+  const range = layer ? layerRange(layer, frames) : undefined;
+  const listRef = useRef<HTMLDivElement>(null);
+  const activeGroup =
+    group && layers.some((item) => item.group === group) ? group : undefined;
+  useLayoutEffect(() => {
+    if (!selected) return;
+    const list = listRef.current;
+    const button = list?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (list && button) {
+      const offset =
+        button.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      if (offset < 0 || offset + button.offsetHeight > list.clientHeight)
+        list.scrollTop += offset;
+    }
+  }, [selected]);
+  function timing(edge: "start" | "end") {
+    if (!range || frames < 2) return null;
+    const value = range[edge];
+    const seconds = (n: number) => Number((n / projectVideo.fps).toFixed(2));
+    return (
+      <label>
+        {common(edge === "start" ? "layerStart" : "layerEnd")}
+        <input
+          type="number"
+          step="0.01"
+          min={0}
+          max={seconds(frames)}
+          key={source.id + edge + value}
+          defaultValue={seconds(value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+          }}
+          onBlur={(e) => {
+            const next = retimeLayer(
+              source,
+              frames,
+              edge,
+              Math.round(e.currentTarget.valueAsNumber * projectVideo.fps) -
+                value,
+            );
+            e.currentTarget.value = String(
+              seconds(layerRange(next, frames)[edge]),
+            );
+            if (next !== source) saveLayer(next);
+          }}
+        />
+      </label>
+    );
+  }
   const times = layer ? transitionTimes(layer) : { entry: 0, leave: 0 };
   const full = layers.length >= 30;
   function add(kind: LayerKind, assetId?: string) {
@@ -402,10 +457,42 @@ export function LayerInspector({
         </div>
       )}
       {notice && <small role="status">{t(notice)}</small>}
+      {(layer || activeGroup) && (
+        <div className="layer-path">
+          <button
+            type="button"
+            onClick={() => {
+              setGroup(undefined);
+              select();
+            }}
+          >
+            {timeline("scene")} {sceneNumber}
+          </button>
+          {(layer ? layer.group : activeGroup) && (
+            <>
+              {" "}
+              /{" "}
+              <button
+                type="button"
+                title={common("groupBack")}
+                onClick={() => {
+                  setGroup(layer?.group ?? activeGroup);
+                  select();
+                }}
+              >
+                {common("groupPath")}
+              </button>
+            </>
+          )}
+          {layer && <span> / {displayLayer(layer, i18n.language)}</span>}
+        </div>
+      )}
       {layers.length > 0 && (
-        <div className="layer-list">
+        <div className="layer-list" ref={listRef}>
           {layers
-            .slice()
+            .filter(
+              (item) => !activeGroup || layer || item.group === activeGroup,
+            )
             .reverse()
             .map((l) => (
               <button
@@ -426,7 +513,36 @@ export function LayerInspector({
       )}
       {layer && (
         <>
-          <div className="layer-heading">
+          <div className="layer-quick">
+            <button
+              type="button"
+              disabled={layer.locked}
+              onClick={() =>
+                patch({
+                  x: (100 - layer.width) / 2,
+                  y: (100 - layer.height) / 2,
+                })
+              }
+            >
+              {t("center")}
+            </button>
+            <button
+              type="button"
+              disabled={full || layer.locked}
+              onClick={() => {
+                const copy = {
+                  ...offsetKeys(source, 3, 3),
+                  id: crypto.randomUUID(),
+                  group: undefined,
+                  x: Math.min(axisLimits(source.width).max, source.x + 3),
+                  y: Math.min(axisLimits(source.height).max, source.y + 3),
+                };
+                commit([...layers, copy]);
+                select(copy.id);
+              }}
+            >
+              {t("duplicate")}
+            </button>
             <button
               type="button"
               aria-pressed={!!layer.hidden}
@@ -442,18 +558,9 @@ export function LayerInspector({
               {layer.locked ? t("unlock") : t("lock")}
             </button>
           </div>
+          {layer.locked && <small>{common("lockedHint")}</small>}
+          {layer.hidden && <small>{common("hiddenHint")}</small>}
           <fieldset disabled={layer.locked} className="layer-props">
-            <button
-              type="button"
-              onClick={() =>
-                patch({
-                  x: (100 - layer.width) / 2,
-                  y: (100 - layer.height) / 2,
-                })
-              }
-            >
-              {t("center")}
-            </button>
             {["text", "player", "icon"].includes(layer.kind) && (
               <label>
                 {layer.kind === "player" ? t("trackTitle") : t("objectText")}
@@ -480,6 +587,107 @@ export function LayerInspector({
                 patch={patch}
               />
             )}
+            <div className="prop-grid">
+              {timing("start")}
+              {timing("end")}
+            </div>
+            {range && (frame < range.start || frame >= range.end) && (
+              <button
+                className="locate-layer"
+                type="button"
+                onClick={() => seekFrame(range.start)}
+              >
+                {common("outside")}
+              </button>
+            )}
+            <small>
+              {source.keys?.length ? common("keyHint") : common("trimHint")}
+            </small>
+            <details>
+              <summary>{t("position")}</summary>
+              <label>
+                {t("layerName")}
+                <input
+                  maxLength={80}
+                  value={
+                    layer.name === layerNames[layer.kind]
+                      ? displayLayer(layer, i18n.language)
+                      : layer.name
+                  }
+                  onChange={(e) => patch({ name: e.currentTarget.value })}
+                />
+              </label>
+              <div className="prop-grid">
+                {number(
+                  "X, %",
+                  "x",
+                  0,
+                  axisLimits(layer.width).min,
+                  axisLimits(layer.width).max,
+                )}
+                {number(
+                  "Y, %",
+                  "y",
+                  0,
+                  axisLimits(layer.height).min,
+                  axisLimits(layer.height).max,
+                )}
+                {number(t("angle"), "angle", 0, -360, 360)}
+                {number(t("opacity"), "opacity", 100)}
+              </div>
+              <div className="timeline-fields">
+                <button
+                  type="button"
+                  disabled={index === layers.length - 1}
+                  onClick={() => reorder(1)}
+                >
+                  {t("higher")}
+                </button>
+                <button
+                  type="button"
+                  disabled={!index}
+                  onClick={() => reorder(-1)}
+                >
+                  {t("lower")}
+                </button>
+              </div>
+              {layer.group ? (
+                <button
+                  type="button"
+                  onClick={() => patch({ group: undefined })}
+                >
+                  {t("ungroup")}
+                </button>
+              ) : (
+                <label>
+                  {t("together")}
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const other = layers.find(
+                        (l) => l.id === e.currentTarget.value,
+                      );
+                      if (!other) return;
+                      const group = other.group ?? crypto.randomUUID();
+                      commit(
+                        layers.map((l) =>
+                          l === other || l === source ? { ...l, group } : l,
+                        ),
+                      );
+                    }}
+                  >
+                    <option value="">{t("choose")}</option>
+                    {layers
+                      .filter((l) => l !== source && !l.locked)
+                      .map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {displayLayer(l, i18n.language)}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
+            </details>
             <KeyframeFields
               layer={source}
               frame={frame}
@@ -826,109 +1034,8 @@ export function LayerInspector({
                 </form>
               </details>
             )}
-            <details>
-              <summary>{t("position")}</summary>
-              <label>
-                {t("layerName")}
-                <input
-                  maxLength={80}
-                  value={
-                    layer.name === layerNames[layer.kind]
-                      ? displayLayer(layer, i18n.language)
-                      : layer.name
-                  }
-                  onChange={(e) => patch({ name: e.currentTarget.value })}
-                />
-              </label>
-              <div className="prop-grid">
-                {number(
-                  "X, %",
-                  "x",
-                  0,
-                  axisLimits(layer.width).min,
-                  axisLimits(layer.width).max,
-                )}
-                {number(
-                  "Y, %",
-                  "y",
-                  0,
-                  axisLimits(layer.height).min,
-                  axisLimits(layer.height).max,
-                )}
-                {number(t("angle"), "angle", 0, -360, 360)}
-                {number(t("opacity"), "opacity", 100)}
-              </div>
-              <div className="timeline-fields">
-                <button
-                  type="button"
-                  disabled={index === layers.length - 1}
-                  onClick={() => reorder(1)}
-                >
-                  {t("higher")}
-                </button>
-                <button
-                  type="button"
-                  disabled={!index}
-                  onClick={() => reorder(-1)}
-                >
-                  {t("lower")}
-                </button>
-              </div>
-              {layer.group ? (
-                <button
-                  type="button"
-                  onClick={() => patch({ group: undefined })}
-                >
-                  {t("ungroup")}
-                </button>
-              ) : (
-                <label>
-                  {t("together")}
-                  <select
-                    value=""
-                    onChange={(e) => {
-                      const other = layers.find(
-                        (l) => l.id === e.currentTarget.value,
-                      );
-                      if (!other) return;
-                      const group = other.group ?? crypto.randomUUID();
-                      commit(
-                        layers.map((l) =>
-                          l === other || l === source ? { ...l, group } : l,
-                        ),
-                      );
-                    }}
-                  >
-                    <option value="">{t("choose")}</option>
-                    {layers
-                      .filter((l) => l !== source && !l.locked)
-                      .map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {displayLayer(l, i18n.language)}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-              )}
-            </details>
+
             <div className="timeline-fields">
-              <button
-                type="button"
-                disabled={full}
-                onClick={() => {
-                  const copy = {
-                    ...offsetKeys(source, 3, 3),
-                    id: crypto.randomUUID(),
-                    group: undefined,
-                    x: Math.min(axisLimits(source.width).max, source.x + 3),
-                    y: Math.min(axisLimits(source.height).max, source.y + 3),
-                  };
-                  commit([...layers, copy]);
-                  select(copy.id);
-                }}
-              >
-                {t("duplicate")}
-              </button>
               <button
                 className="danger"
                 type="button"

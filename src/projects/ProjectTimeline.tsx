@@ -10,7 +10,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { displayLayer } from "../i18n/catalog";
 import { formatSeconds } from "../i18n/format.ts";
-import { beatFrames } from "../video/beat";
+import { audibleFrames, beatFrames, beatOrigin } from "../video/beat";
 import type { Layer } from "../video/layers";
 import ProjectPlayer, { type Target } from "../video/ProjectPlayer";
 import {
@@ -35,17 +35,21 @@ import {
 import { graphicSchema } from "../video/project-schema";
 import { AudioFields } from "./AudioFields";
 import { api, errorMessage, json } from "./api";
+import { CommandPalette } from "./CommandPalette";
+import { EditorTour } from "./EditorTour";
 import { FrameFormatField } from "./FrameFormatField";
 import { LayerInspector } from "./LayerInspector";
+import { layerRange, retimeLayer } from "./layer-time";
 import { TimelineBlock } from "./TimelineBlock";
 import { TypingInspector } from "./TypingInspector";
 import {
   changeTimeline,
   type DragMode,
   type TimelineSelection as Selection,
+  sceneAtFrame,
   sceneOffset,
 } from "./timeline-edit";
-import type { Material } from "./types";
+import type { AudioAsset, Material } from "./types";
 
 function newGraphicScene(
   template: NonNullable<Scene["graphic"]>["template"],
@@ -130,6 +134,7 @@ function trackPosition(
 
 function Tracks({
   selectedLayer,
+  adjustLayer,
   plan,
   materials,
   player,
@@ -142,6 +147,7 @@ function Tracks({
   disabled,
 }: {
   selectedLayer?: Layer;
+  adjustLayer: (layer: Layer, done: boolean) => void;
   plan: EditablePlan;
   materials: Material[];
   player: RefObject<PlayerRef | null>;
@@ -207,6 +213,13 @@ function Tracks({
         scene.materialId === null ? undefined : names.get(scene.materialId),
     };
   });
+  const dragSource = useRef<Layer | null>(null);
+  const active = scenes[selectedScene];
+  const range =
+    selectedLayer &&
+    active &&
+    layerRange(selectedLayer, active.scene.durationInFrames);
+  const { t: common } = useTranslation("common");
   const laneCount = Math.max(
     0,
     ...scenes.map(({ scene }) => scene.actions.length),
@@ -314,25 +327,75 @@ function Tracks({
               </TimelineBlock>
             ))}
           </div>
+          {selectedLayer && range && active && (
+            <>
+              <strong>{common("layerTrack")}</strong>
+              <div
+                className="timeline-track layer-track"
+                title={common("trimHint")}
+              >
+                <TimelineBlock
+                  kind="effect"
+                  selected
+                  disabled={
+                    disabled ||
+                    !!selectedLayer.locked ||
+                    active.scene.durationInFrames < 2
+                  }
+                  style={trackPosition(
+                    active.start + range.start,
+                    Math.max(1, range.end - range.start),
+                    total,
+                  )}
+                  label={common("layerTitle", {
+                    name: displayLayer(selectedLayer, i18n.language),
+                  })}
+                  select={() => seek(active.start + range.start)}
+                  drag={(mode, delta, width, done, cancelled) => {
+                    const source = dragSource.current ?? selectedLayer;
+                    dragSource.current = done ? null : source;
+                    if (!done) player.current?.pause();
+                    adjustLayer(
+                      cancelled
+                        ? source
+                        : retimeLayer(
+                            source,
+                            active.scene.durationInFrames,
+                            mode,
+                            Math.round((delta * total) / width),
+                          ),
+                      done,
+                    );
+                  }}
+                >
+                  {displayLayer(selectedLayer, i18n.language)} ·{" "}
+                  {seconds(range.start)}–{seconds(range.end)} {t("seconds")}
+                </TimelineBlock>
+              </div>
+            </>
+          )}
           {plan.audio && (
             <>
               <strong>♫ {plan.audio.bpm}</strong>
               <div className="beat-track">
-                {beatFrames(total, plan.audio.bpm, projectVideo.fps).map(
-                  (mark, i) => (
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      key={mark}
-                      aria-label={t("beat", {
-                        number: i + 1,
-                        time: seconds(mark),
-                      })}
-                      style={{ left: `${(100 * mark) / total}%` }}
-                      onClick={() => seek(mark)}
-                    />
-                  ),
-                )}
+                {beatFrames(
+                  audibleFrames(plan.audio, total),
+                  plan.audio.bpm,
+                  projectVideo.fps,
+                  beatOrigin(plan.audio),
+                ).map((mark, i) => (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    key={mark}
+                    aria-label={t("beat", {
+                      number: i + 1,
+                      time: seconds(mark),
+                    })}
+                    style={{ left: `${(100 * mark) / total}%` }}
+                    onClick={() => seek(mark)}
+                  />
+                ))}
               </div>
             </>
           )}
@@ -410,10 +473,18 @@ export default function ProjectTimeline({
   viewerId,
   video,
   materials,
+  audioAssets,
+  refreshAssets,
   onDirty,
   onSaved,
   onBack,
   viewing,
+  initialFormat,
+  help,
+  setHelp,
+  openPreview,
+  closePanel,
+  returnToEdit,
   showProperties,
   onFocusLayer,
   readOnly = false,
@@ -423,10 +494,18 @@ export default function ProjectTimeline({
   viewerId?: string;
   video?: ProjectVideo;
   materials: Material[];
+  audioAssets: AudioAsset[];
+  refreshAssets: () => Promise<void>;
   onDirty: (dirty: boolean) => void;
   onSaved: (id: string) => Promise<void>;
   onBack?: () => void;
   viewing: boolean;
+  help: "tour" | "commands" | null;
+  setHelp: (visible: "tour" | "commands" | null) => void;
+  openPreview: () => void;
+  closePanel: () => boolean;
+  initialFormat: NonNullable<EditablePlan["format"]>;
+  returnToEdit: () => void;
   showProperties: () => void;
   onFocusLayer: (focus?: {
     sceneId: string;
@@ -441,13 +520,14 @@ export default function ProjectTimeline({
   const [committed, setPlan] = useState<EditablePlan>(() =>
     video
       ? openSavedPlan(video.plan)
-      : { format: "9:16", scenes: [newGraphicScene("blank")] },
+      : { format: initialFormat, scenes: [newGraphicScene("blank")] },
   );
   const [preview, setPreview] = useState<EditablePlan>();
   const [dropFrame, setDropFrame] = useState<number>();
   const [saved, setSaved] = useState(committed);
   const [snap, setSnap] = useState(true);
   const [layerId, setLayerId] = useState<string>();
+  const { t: common } = useTranslation("common");
   const [playing, setPlaying] = useState(false);
   const inspector = useRef<HTMLDivElement>(null);
   const [catalog, setCatalog] = useState(false);
@@ -491,9 +571,33 @@ export default function ProjectTimeline({
     return () => onDirty(false);
   }, [dirty, isSaving, onDirty]);
 
-  useEffect(() => {
-    if (viewing) setTargeting(false);
+  // Preview may cross scene boundaries. Keep the edit selection and scroll state mounted.
+  const resumeFrame = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const current = player.current;
+    if (!current) return;
+    if (viewing) {
+      setTargeting(false);
+      resumeFrame.current = current.getCurrentFrame();
+    } else if (resumeFrame.current !== null) {
+      current.pause();
+      current.seekTo(resumeFrame.current);
+      resumeFrame.current = null;
+    }
   }, [viewing]);
+  function editPausedFrame() {
+    const frame = player.current?.getCurrentFrame() ?? 0;
+    const index = sceneAtFrame(plan, frame);
+    if (index < 0) return;
+    resumeFrame.current = frame;
+    if (index !== selection.scene) {
+      setSelection({ scene: index, effect: null });
+      setLayerId(undefined);
+      setCatalog(false);
+    }
+    showProperties();
+    returnToEdit();
+  }
   const layers = scene?.graphic?.layers ?? [];
   const chosen = layers.find((l) => l.id === layerId);
   useEffect(() => {
@@ -550,16 +654,30 @@ export default function ProjectTimeline({
     );
   }
   useEffect(() => {
-    if (viewing || busy || readOnly) return;
+    if (viewing || busy || readOnly || help) return;
     function keys(e: KeyboardEvent) {
       if (
         e.defaultPrevented ||
+        e.isComposing ||
+        (e.target instanceof HTMLElement &&
+          (e.target.isContentEditable || e.target.closest("dialog"))) ||
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
         e.target instanceof HTMLSelectElement
       )
         return;
+      if (e.key === "?" || ((e.metaKey || e.ctrlKey) && e.code === "KeyK")) {
+        e.preventDefault();
+        setHelp(e.key === "?" ? "tour" : "commands");
+        return;
+      }
       if (e.key === "Escape") {
+        if (closePanel()) return;
+        if (targeting || catalog) {
+          setTargeting(false);
+          setCatalog(false);
+          return;
+        }
         setLayerId(undefined);
         setTargeting(false);
         setCatalog(false);
@@ -593,11 +711,8 @@ export default function ProjectTimeline({
     const current = player.current;
     if (!current) return;
     const sync = ({ detail: { frame } }: { detail: { frame: number } }) => {
-      if (gesture.current || pendingFrame.current !== null) return;
-      const index = committed.scenes.findIndex(
-        (scene, i) =>
-          frame < sceneOffset(committed, i) + scene.durationInFrames,
-      );
+      if (viewing || gesture.current || pendingFrame.current !== null) return;
+      const index = sceneAtFrame(committed, frame);
       if (index >= 0 && index !== selection.scene) {
         setSelection({ scene: index, effect: null });
         setTargeting(false);
@@ -609,7 +724,7 @@ export default function ProjectTimeline({
       current.removeEventListener("frameupdate", sync);
       current.removeEventListener("seeked", sync);
     };
-  }, [committed, selection.scene]);
+  }, [committed, selection.scene, viewing]);
 
   function snapshot(): Snapshot {
     return {
@@ -801,11 +916,7 @@ export default function ProjectTimeline({
     if (busy || saving.current) return;
     setLayerId(undefined);
     const frame = player.current?.getCurrentFrame() ?? 0;
-    const index =
-      selectedScene ??
-      plan.scenes.findIndex(
-        (item, i) => frame < sceneOffset(plan, i) + item.durationInFrames,
-      );
+    const index = selectedScene ?? sceneAtFrame(plan, frame);
     if (index < 0) return;
     const current = plan.scenes[index];
     if (
@@ -905,12 +1016,73 @@ export default function ProjectTimeline({
             };
   }
 
+  useEffect(() => {
+    if (help) player.current?.pause();
+  }, [help]);
   if (readOnly)
-    return <ProjectPlayer player={player} plan={plan} materials={materials} />;
+    return (
+      <ProjectPlayer
+        player={player}
+        plan={plan}
+        materials={materials}
+        audioAssets={audioAssets}
+      />
+    );
 
   return (
     <div className="project-video-editor">
+      {help === "tour" && <EditorTour close={() => setHelp(null)} />}
+      {help === "commands" && (
+        <CommandPalette
+          close={() => setHelp(null)}
+          commands={[
+            { label: common("preview"), run: openPreview },
+            { label: common("properties"), run: showProperties },
+            {
+              label: t("undo"),
+              shortcut: "⌘ / Ctrl Z",
+              disabled: busy || !history.current.undo.length,
+              run: () => goHistory("undo"),
+            },
+            {
+              label: t("redo"),
+              shortcut: "⇧ ⌘ / Ctrl Z",
+              disabled: busy || !history.current.redo.length,
+              run: () => goHistory("redo"),
+            },
+            {
+              label: t("previous"),
+              run: () => seek((player.current?.getCurrentFrame() ?? 0) - 1),
+            },
+            {
+              label: t("next"),
+              run: () => seek((player.current?.getCurrentFrame() ?? 0) + 1),
+            },
+            {
+              label: t("addEffect"),
+              disabled: busy || !scene,
+              run: () => {
+                selectLayer();
+                setCatalog(true);
+              },
+            },
+            ...layers.map((layer, index) => ({
+              label: `${index + 1} · ${displayLayer(layer, i18n.language)}`,
+              run: () => selectLayer(layer.id),
+            })),
+          ]}
+        />
+      )}
       <div className="editor-preview" id="project-preview">
+        {viewing && !playing && total > 0 && (
+          <button
+            className="edit-paused"
+            type="button"
+            onClick={editPausedFrame}
+          >
+            {common("frameEdit")}
+          </button>
+        )}
         {onBack && (
           <button
             className="return-project"
@@ -929,6 +1101,7 @@ export default function ProjectTimeline({
             player={player}
             plan={plan}
             materials={materials}
+            audioAssets={audioAssets}
             editing={!viewing}
             canvas={
               viewing || busy || playing || !scene?.graphic
@@ -965,6 +1138,9 @@ export default function ProjectTimeline({
                 <AudioFields
                   frames={total}
                   audio={plan.audio}
+                  assets={audioAssets}
+                  projectId={projectId}
+                  refreshAssets={refreshAssets}
                   selected={chosen}
                   change={(audio) => edit({ ...plan, audio })}
                   changeRhythm={(rhythm) =>
@@ -980,6 +1156,7 @@ export default function ProjectTimeline({
             {scene?.graphic && !action && !catalog && (
               <fieldset disabled={busy}>
                 <LayerInspector
+                  sceneNumber={selection.scene + 1}
                   format={plan.format ?? "9:16"}
                   key={`${viewerId}:${scene.id}`}
                   player={player}
@@ -1337,7 +1514,35 @@ export default function ProjectTimeline({
           <div className="timeline-dock">
             {scene && (
               <Tracks
-                selectedLayer={chosen}
+                selectedLayer={action || catalog ? undefined : chosen}
+                adjustLayer={(next, done) => {
+                  const original = committed.scenes[selection.scene];
+                  if (!original?.graphic) return;
+                  const updated = original.graphic.layers?.map((layer) =>
+                    layer.id === next.id ? next : layer,
+                  );
+                  if (done) {
+                    setPreview(undefined);
+                    if (
+                      updated &&
+                      original.graphic.layers?.find(
+                        (layer) => layer.id === next.id,
+                      ) !== next
+                    )
+                      changeLayers(updated);
+                  } else {
+                    const replacement = {
+                      ...original,
+                      graphic: { ...original.graphic, layers: updated },
+                    };
+                    setPreview({
+                      ...committed,
+                      scenes: committed.scenes.map((s) =>
+                        s === original ? replacement : s,
+                      ),
+                    });
+                  }
+                }}
                 playing={playing}
                 plan={plan}
                 materials={materials}

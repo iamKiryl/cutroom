@@ -55,7 +55,7 @@ export async function callCreateVideo(
         };
       }
       const belongsToProject = db.prepare(
-        "SELECT 1 FROM materials WHERE project_id = ? AND id = ?",
+        "SELECT 1 FROM materials WHERE project_id = ? AND id = ? AND mime LIKE 'image/%'",
       );
       if (
         !validLayerAssets(db, projectId, plan) ||

@@ -9,7 +9,9 @@ export const defaultBeat: BeatTrack = {
   sync: true,
 };
 export const maxBeatSeconds = 300;
-export function beatPhase(frame: number, bpm: number, fps: number) {
+export function beatPhase(frame: number, bpm: number, fps: number, origin = 0) {
+  frame -= origin;
+  if (frame < 0 && origin >= 0) return 1;
   // Use the same nearest-frame rounding as the marker lane.
   const beatFrame = (index: number) => Math.round((index * 60 * fps) / bpm);
   let index = Math.floor((frame * bpm) / (60 * fps));
@@ -17,19 +19,24 @@ export function beatPhase(frame: number, bpm: number, fps: number) {
   const start = beatFrame(index);
   return (frame - start) / (beatFrame(index + 1) - start);
 }
-export function beatFrames(frames: number, bpm: number, fps: number) {
+export function beatFrames(
+  frames: number,
+  bpm: number,
+  fps: number,
+  origin = 0,
+) {
   const marks: number[] = [];
-  for (let i = 0; i < Math.ceil((maxBeatSeconds * bpm) / 60); i++) {
-    const frame = Math.round((i * 60 * fps) / bpm);
+  for (let i = Math.max(0, Math.floor((-origin * bpm) / (60 * fps))); ; i++) {
+    const frame = origin + Math.round((i * 60 * fps) / bpm);
     if (frame >= frames) break;
-    marks.push(frame);
+    if (frame >= 0) marks.push(frame);
   }
   return marks;
 }
 
 // Mono PCM. Derive every onset from the absolute sample index to avoid drift.
 export function beatWav(
-  style: BeatTrack["style"],
+  style: "neon" | "drums",
   bpm: number,
   frames: number,
   fps: number,
@@ -93,4 +100,13 @@ export function beatWav(
     );
   }
   return bytes;
+}
+
+export function beatOrigin(audio: BeatTrack) {
+  return audio.style === "upload" ? audio.firstBeatFrame - audio.startFrame : 0;
+}
+export function audibleFrames(audio: BeatTrack, frames: number) {
+  return audio.style === "upload"
+    ? Math.min(frames, audio.durationFrames - audio.startFrame)
+    : frames;
 }

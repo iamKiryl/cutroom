@@ -58,3 +58,10 @@ test("plans retain audio and reject invalid controls", () => {
       false,
     );
 });
+
+test("uploaded beat grid aligns when trimming before or after the first beat", () => {
+  assert.deepEqual(beatFrames(60, 120, 30, 9), [9, 24, 39, 54]);
+  assert.deepEqual(beatFrames(60, 120, 30, -6), [9, 24, 39, 54]);
+  assert.equal(beatPhase(9, 120, 30, -6), 0);
+  assert.equal(beatPhase(8, 120, 30, 9), 1);
+});

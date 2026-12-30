@@ -65,12 +65,29 @@ export const timedScene = z.strictObject({
   actions: z.array(actionSchema).max(20),
 });
 
-export const audioSchema = z.strictObject({
-  style: z.enum(["neon", "drums"]),
+const audioSettings = {
   bpm: z.number().int().min(60).max(200),
   volume: z.number().int().min(0).max(100),
   sync: z.boolean(),
-});
+};
+export const audioSchema = z
+  .discriminatedUnion("style", [
+    z.strictObject({ style: z.enum(["neon", "drums"]), ...audioSettings }),
+    z.strictObject({
+      style: z.literal("upload"),
+      ...audioSettings,
+      assetId: z.uuid(),
+      durationFrames: z.number().int().min(1).max(9000),
+      startFrame: z.number().int().min(0).max(8999),
+      firstBeatFrame: z.number().int().min(0).max(8999),
+    }),
+  ])
+  .refine(
+    (audio) =>
+      audio.style !== "upload" ||
+      (audio.startFrame < audio.durationFrames &&
+        audio.firstBeatFrame < audio.durationFrames),
+  );
 export const editablePlanSchema = z.strictObject({
   format: frameFormat.optional(),
   audio: audioSchema.optional(),

@@ -309,7 +309,7 @@ body:has(.studio) .site-header {
   align-content: center;
   gap: 18px;
 }
-.studio .empty-preview button:not(:disabled) {
+.studio .empty-preview button.primary:not(:disabled) {
   background: var(--accent);
   color: #17152d;
 }
@@ -810,4 +810,215 @@ body:has(.studio) .site-header {
   #root .language-menu button {
     min-height: 40px;
   }
+}
+
+.studio .start-options {
+  display: grid;
+  gap: 10px;
+  width: min(268px, 90cqw);
+}
+.studio .empty-preview .start-options label {
+  display: grid;
+  gap: 7px;
+  text-align: left;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.studio .start-options button:not(:disabled) {
+  min-height: 39px;
+  border: 1px solid var(--line);
+}
+.studio .empty-preview {
+  overflow: auto;
+  align-content: safe center;
+  padding: 12px;
+}
+.studio .mode-switch button[aria-pressed="true"]:not(:disabled) {
+  color: #fff;
+  background: #363542;
+  box-shadow: inset 0 0 0 1px #605b7c;
+}
+.studio .studio-tabs button[aria-expanded="true"]:not(:disabled) {
+  color: var(--accent);
+  background: #292735;
+}
+.studio :is(button, summary, select, input):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.studio .editor-preview button.edit-paused:not(:disabled) {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 4;
+  background: var(--panel);
+  border-color: var(--line);
+  color: white;
+}
+.studio[data-viewing="true"] .editor-preview .preview {
+  padding-top: 48px;
+  --preview-height: calc(100cqh - 66px);
+}
+.studio .mode-switch {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  flex-shrink: 0;
+}
+.studio .studio-tabs .open-help {
+  margin-left: auto;
+}
+.studio kbd {
+  font: inherit;
+  color: var(--muted);
+  font-size: 11px;
+}
+.studio .editor-help {
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  width: min(460px, 94vw);
+  max-height: 90dvh;
+  padding: 20px;
+  box-shadow: 0 12px 70px #0007;
+  margin: auto;
+}
+.editor-help::backdrop {
+  background: #08090bbb;
+}
+.editor-help[open] {
+  display: grid;
+  gap: 14px;
+}
+.command-list {
+  display: grid;
+  gap: 3px;
+  max-height: 35dvh;
+  overflow: auto;
+}
+.studio .command-list button:not(.timeline-item) {
+  display: flex;
+  justify-content: space-between;
+  text-align: left;
+  background: var(--control);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.studio .layer-path {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+.studio .layer-path button:not(:disabled) {
+  color: var(--accent);
+  padding: 4px 2px;
+  font-size: 12px;
+}
+.studio .layer-track {
+  height: 26px;
+}
+.studio .layer-track .timeline-item[aria-pressed="true"] {
+  color: #e3ddff;
+  background: #393153;
+  border-color: #8774c4;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (max-width: 650px) {
+  .studio .studio-tabs .open-help {
+    margin-left: 0;
+  }
+  .open-help kbd {
+    display: none;
+  }
+  .studio .studio-tabs {
+    justify-content: space-evenly;
+    flex-wrap: wrap;
+  }
+  .studio .studio-tabs button {
+    flex-shrink: 0;
+  }
+}
+
+.studio .layer-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: space-between;
+}
+.studio .layer-quick button:not(.timeline-item) {
+  flex: 1;
+  padding: 6px;
+  font-size: 12px;
+  background: var(--control);
+  white-space: nowrap;
+}
+.studio .layer-quick button[aria-pressed="true"]:not(:disabled) {
+  color: var(--accent);
+}
+@media (max-width: 650px) {
+  .studio .studio-tabs button:not(:disabled) {
+    font-size: 11.5px;
+    padding: 7px 4px;
+  }
+  .studio .studio-tabs .open-help kbd {
+    display: inline;
+  }
+  .studio .open-help span {
+    display: none;
+  }
+}
+.studio .editor-tour {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  overflow: hidden;
+}
+.editor-tour::backdrop {
+  background: transparent;
+}
+.tour-highlight {
+  position: absolute;
+  border-radius: 8px;
+  outline: 2px solid var(--accent);
+  box-shadow: 0 0 0 100vmax #05060acc;
+  pointer-events: none;
+}
+.tour-card {
+  position: absolute;
+  width: min(330px, 100% - 24px);
+  border: 1px solid #494950;
+  border-radius: 14px;
+  background: #1c1d22;
+  box-shadow: 0 14px 40px #0006;
+  padding: 12px 16px 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.studio .editor-tour .tour-card .layer-heading span {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.studio .tour-card h2 {
+  font-size: 17px;
+  margin: 6px 0;
+}
+.studio .tour-card p {
+  font-size: 14px;
+  line-height: 1.45;
+  color: #d1d1d9;
+  margin: 6px 0 18px;
 }

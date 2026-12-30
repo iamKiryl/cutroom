@@ -11,7 +11,13 @@ import {
   useVideoConfig,
 } from "remotion";
 import type { Material } from "../projects/types";
-import { beatPhase, beatWav, maxBeatSeconds } from "./beat";
+import {
+  audibleFrames,
+  beatOrigin,
+  beatPhase,
+  beatWav,
+  maxBeatSeconds,
+} from "./beat";
 import { type CanvasEditing, LayerStack } from "./LayerStack";
 import {
   type Action,
@@ -55,6 +61,8 @@ type Props = {
 function ImageScene({
   offset,
   bpm,
+  beatStart = 0,
+  beatEnd = Infinity,
   scene,
   url,
   urls,
@@ -64,6 +72,8 @@ function ImageScene({
   scene: Scene;
   offset: number;
   bpm?: number;
+  beatStart?: number;
+  beatEnd?: number;
   url?: string;
   urls: Record<string, string>;
   target?: Target;
@@ -129,7 +139,14 @@ function ImageScene({
             <LayerStack
               beatTime={
                 bpm
-                  ? beatPhase(offset + frame, bpm, projectVideo.fps)
+                  ? offset + frame < beatEnd
+                    ? beatPhase(
+                        offset + frame,
+                        bpm,
+                        projectVideo.fps,
+                        beatStart,
+                      )
+                    : 1
                   : undefined
               }
               layers={graphic.layers ?? []}
@@ -366,10 +383,16 @@ export function ProjectComposition({ plan, urls, target, canvas }: Props) {
     };
   }, [families, delayRender, continueRender, cancelRender]);
   let start = 0;
+  const audio = plan.audio;
+  const audioUrl = audio?.style === "upload" ? urls[audio.assetId] : urls.beat;
   return (
     <>
-      {plan.audio && plan.audio.volume > 0 && urls.beat && (
-        <Html5Audio src={urls.beat} volume={plan.audio.volume / 100} />
+      {audio && audio.volume > 0 && audioUrl && (
+        <Html5Audio
+          src={audioUrl}
+          trimBefore={audio.style === "upload" ? audio.startFrame : 0}
+          volume={audio.volume / 100}
+        />
       )}
       <Series>
         {plan.scenes.map((scene, index) => {
@@ -382,7 +405,11 @@ export function ProjectComposition({ plan, urls, target, canvas }: Props) {
             >
               <ImageScene
                 offset={firstFrame}
-                bpm={plan.audio?.sync ? plan.audio.bpm : undefined}
+                bpm={audio?.sync ? audio.bpm : undefined}
+                beatStart={audio ? beatOrigin(audio) : 0}
+                beatEnd={
+                  audio ? audibleFrames(audio, planDuration(plan)) : Infinity
+                }
                 urls={urls}
                 canvas={canvas?.sceneId === scene.id ? canvas : undefined}
                 scene={scene}
@@ -405,12 +432,14 @@ export default function ProjectPlayer({
   canvas,
   plan,
   materials,
+  audioAssets = [],
   target,
 }: {
   editing?: boolean;
   player: Ref<PlayerRef>;
   plan: EditablePlan;
   materials: Material[];
+  audioAssets?: { id: string; url: string }[];
   target?: Target;
   canvas?: CanvasEditing;
 }) {
@@ -422,6 +451,7 @@ export default function ProjectPlayer({
   useEffect(() => {
     if (
       !style ||
+      style === "upload" ||
       !bpm ||
       frames < 1 ||
       frames > maxBeatSeconds * projectVideo.fps
@@ -439,10 +469,12 @@ export default function ProjectPlayer({
   }, [style, bpm, frames]);
   const urls = useMemo(
     () => ({
-      ...Object.fromEntries(materials.map(({ id, url }) => [id, url])),
+      ...Object.fromEntries(
+        [...materials, ...audioAssets].map(({ id, url }) => [id, url]),
+      ),
       beat: beat ?? "",
     }),
-    [materials, beat],
+    [materials, audioAssets, beat],
   );
   return (
     <div className="preview">

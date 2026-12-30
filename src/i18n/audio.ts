@@ -1,4 +1,11 @@
 export const en = {
+  upload: "Upload audio",
+  uploading: "Preparing audio…",
+  start: "Start in track (s)",
+  firstBeat: "First beat in track (s)",
+  fileHelp:
+    "MP3 or WAV · up to 5 minutes. Set BPM manually and align the first beat to the original track.",
+  invalid: "Could not decode audio. Choose an MP3 or WAV file up to 5 minutes.",
   audio: "Audio",
   track: "Track",
   none: "No music",
@@ -17,6 +24,13 @@ export const en = {
   help: "Select a layer and choose bounce, glow or shake. These effects follow the same tempo across all scenes.",
 } as const;
 export const ru = {
+  upload: "Загрузить аудио",
+  uploading: "Подготовка аудио…",
+  start: "Начало в дорожке (с)",
+  firstBeat: "Первый удар в дорожке (с)",
+  fileHelp:
+    "MP3 или WAV · до 5 минут. Укажите BPM вручную и первый удар в исходной дорожке.",
+  invalid: "Не удалось прочитать аудио. Выберите MP3 или WAV до 5 минут.",
   audio: "Аудио",
   track: "Дорожка",
   none: "Без музыки",
