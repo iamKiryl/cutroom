@@ -41,7 +41,7 @@ cutroom_add_user admin@example.test "Administrator" admin
 
 ## Make your first video
 
-1. Select **New project**, give it a name, and choose **Create manually**.
+1. Select **New project**, give it a name, choose **Create**, select an aspect ratio, and choose **Create manually**.
 2. On the blank canvas, choose **Emoji** from the block library. Use **Choose emoji** to pick a symbol or paste one from your keyboard.
 3. At the start of the scene, open **Keyframes** and choose **Add**. Move the playhead forward, then drag the emoji to another position. Cutroom records the next keyframe automatically.
 4. Open **Audio**, select **Neon**, and set the tempo to 120 BPM. Enable **Sync to beat** and choose **Bounce** for the selected layer.
@@ -50,6 +50,14 @@ cutroom_add_user admin@example.test "Administrator" admin
 The editor supports portrait (9:16), landscape (16:9), and square (1:1) projects.
 
 ## Editing
+
+### Finding your way around
+
+Choose the aspect ratio before starting a new canvas. **Create manually** opens the block library. **Describe an idea** focuses the Agent brief. In **Preview**, return with **Edit** or Escape to restore the previous editing position. Pause and choose **Edit this frame** to work at the preview position instead.
+
+Select a layer to see its track. Drag the middle to move it, drag either edge to trim it, or enter **Start (s)** and **End (s)** relative to the scene. The end time is exclusive. Keyframes move and scale with the layer. The scene and group links above the layer list let you step back out of a selection.
+
+Open **Help** with **?** or **Ctrl/⌘ K** outside a text field. Search for a command or layer, or choose **Practice on a sample scene** for a short exercise that leaves your project untouched.
 
 ### Screenshots and effects
 

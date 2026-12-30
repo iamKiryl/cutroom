@@ -127,6 +127,7 @@ export function ProjectPage({
     "properties" | "chat" | "materials" | "versions" | "project" | ""
   >("properties");
   const [format, setFormat] = useState<FrameFormat>("9:16");
+  const [help, setHelp] = useState(false);
   const [viewing, setViewing] = useState(false);
   const [manualProjectId, setManualProjectId] = useState<string>();
   const [hasUnsavedEdit, setHasUnsavedEdit] = useState(false);
@@ -356,6 +357,17 @@ export function ProjectPage({
                   {t(name)}
                 </button>
               ))}
+              {hasEditor && !historical && (
+                <button
+                  type="button"
+                  className="open-help"
+                  aria-label={t("help")}
+                  title={`${t("help")} (?)`}
+                  onClick={() => setHelp(true)}
+                >
+                  <span>{t("help")}</span> <kbd>?</kbd>
+                </button>
+              )}
             </nav>
           )}
           <div
@@ -371,6 +383,16 @@ export function ProjectPage({
                 <ProjectTimeline
                   key={editorKey}
                   viewing={viewing}
+                  help={help}
+                  setHelp={setHelp}
+                  openPreview={() => setViewing(true)}
+                  closePanel={() => {
+                    if (activePanel && activePanel !== "properties") {
+                      setPanel("properties");
+                      return true;
+                    }
+                    return false;
+                  }}
                   initialFormat={format}
                   returnToEdit={() => setViewing(false)}
                   onFocusLayer={setFocus}
