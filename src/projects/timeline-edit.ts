@@ -10,6 +10,15 @@ export const sceneOffset = (plan: EditablePlan, index: number) =>
     .slice(0, index)
     .reduce((offset, scene) => offset + scene.durationInFrames, 0);
 
+export function sceneAtFrame(plan: EditablePlan, frame: number) {
+  if (frame < 0) return -1;
+  let end = 0;
+  return plan.scenes.findIndex((scene) => {
+    end += scene.durationInFrames;
+    return frame < end;
+  });
+}
+
 function snapFrame(frame: number, targets: number[], radius: number) {
   let best = frame;
   let distance = radius + 1;

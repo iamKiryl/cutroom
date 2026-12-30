@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { changeTimeline } from "../src/projects/timeline-edit.ts";
+import { changeTimeline, sceneAtFrame } from "../src/projects/timeline-edit.ts";
 import type { Action, EditablePlan } from "../src/video/project-plan.ts";
 import { planDuration } from "../src/video/project-plan.ts";
 
@@ -55,4 +55,11 @@ test("scene reorder retains relative effects and trimming protects enabled effec
   assert.equal(last.scenes[0].durationInFrames, 60);
   assert.equal(planDuration(last), 260);
   assert.equal(plan.scenes[0].durationInFrames, 100);
+});
+
+test("edit paused frame selects the scene at a cut and ignores out-of-bounds frames", () => {
+  assert.deepEqual(
+    [-1, 0, 99, 100, 299, 300].map((frame) => sceneAtFrame(plan, frame)),
+    [-1, 0, 0, 1, 1, -1],
+  );
 });

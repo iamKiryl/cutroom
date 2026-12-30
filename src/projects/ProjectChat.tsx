@@ -8,6 +8,9 @@ import { FrameFormatField } from "./FrameFormatField";
 import type { VideoAttempt, VideoVersion, Workspace } from "./types";
 
 export function ProjectChat({
+  format,
+  setFormat,
+  showFormat,
   project,
   focus,
   refresh,
@@ -16,6 +19,9 @@ export function ProjectChat({
   onRevision,
   selectVersion,
 }: {
+  format: FrameFormat;
+  setFormat: (format: FrameFormat) => void;
+  showFormat: boolean;
   project: Workspace;
   focus?: { sceneId: string; objectId: string; name: string };
   refresh: () => Promise<void>;
@@ -33,7 +39,7 @@ export function ProjectChat({
   const graphic =
     (sourceMode ?? (project.materials.length < 2 ? "graphic" : "images")) ===
     "graphic";
-  const [format, setFormat] = useState<FrameFormat>("9:16");
+
   const [selection, setSelected] = useState<string[]>(
     latest?.materialIds ?? [],
   );
@@ -193,7 +199,9 @@ export function ProjectChat({
                 <option value="images">{t("twoImages")}</option>
               </select>
             </label>
-            {graphic && <FrameFormatField value={format} change={setFormat} />}
+            {graphic && showFormat && (
+              <FrameFormatField value={format} change={setFormat} />
+            )}
           </fieldset>
         )}
         {base ? (

@@ -9,7 +9,9 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { LanguagePicker } from "../i18n/LanguagePicker";
+import type { FrameFormat } from "../video/project-plan";
 import { ApiError, api, errorMessage, json, useResource } from "./api";
+import { FrameFormatField } from "./FrameFormatField";
 import { Link, navigate, Skeleton, useDraftGuard } from "./navigation";
 import { ProjectChat } from "./ProjectChat";
 import { ProjectMaterials } from "./ProjectMaterials";
@@ -124,6 +126,7 @@ export function ProjectPage({
   const [panel, setPanel] = useState<
     "properties" | "chat" | "materials" | "versions" | "project" | ""
   >("properties");
+  const [format, setFormat] = useState<FrameFormat>("9:16");
   const [viewing, setViewing] = useState(false);
   const [manualProjectId, setManualProjectId] = useState<string>();
   const [hasUnsavedEdit, setHasUnsavedEdit] = useState(false);
@@ -246,6 +249,19 @@ export function ProjectPage({
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [hasUnsavedEdit]);
+  useEffect(() => {
+    if (!viewing) return;
+    function leave(event: KeyboardEvent) {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !document.fullscreenElement
+      )
+        setViewing(false);
+    }
+    window.addEventListener("keydown", leave);
+    return () => window.removeEventListener("keydown", leave);
+  }, [viewing]);
   async function copy() {
     try {
       await navigator.clipboard.writeText(shareUrl);
@@ -264,7 +280,7 @@ export function ProjectPage({
           </Link>
           <h1>{project?.title}</h1>
           {hasEditor && !historical && (
-            <div className="mode-switch">
+            <fieldset className="mode-switch" aria-label={t("mode")}>
               <button
                 type="button"
                 aria-pressed={!viewing}
@@ -279,7 +295,7 @@ export function ProjectPage({
               >
                 {t("preview")}
               </button>
-            </div>
+            </fieldset>
           )}
           <LanguagePicker />
         </header>
@@ -355,6 +371,8 @@ export function ProjectPage({
                 <ProjectTimeline
                   key={editorKey}
                   viewing={viewing}
+                  initialFormat={format}
+                  returnToEdit={() => setViewing(false)}
                   onFocusLayer={setFocus}
                   showProperties={() => setPanel("properties")}
                   viewerId={viewer?.id}
@@ -389,10 +407,12 @@ export function ProjectPage({
               </div>
             ) : (
               <section className="panel empty-preview">
-                <h2>{t("noVideo")}</h2>
+                <h2>{t(editing ? "start" : "noVideo")}</h2>
                 {editing && (
-                  <div className="timeline-fields">
+                  <div className="start-options">
+                    <FrameFormatField value={format} change={setFormat} />
                     <button
+                      className="primary"
                       type="button"
                       disabled={pending}
                       onClick={() => {
@@ -401,6 +421,22 @@ export function ProjectPage({
                       }}
                     >
                       {t("manual")}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => {
+                        setPanel("chat");
+                        requestAnimationFrame(() =>
+                          document
+                            .querySelector<HTMLTextAreaElement>(
+                              ".project-chat textarea",
+                            )
+                            ?.focus(),
+                        );
+                      }}
+                    >
+                      {t("describe")}
                     </button>
                   </div>
                 )}
@@ -441,6 +477,9 @@ export function ProjectPage({
                 <div hidden={activePanel !== "chat"}>
                   {!demo && (
                     <ProjectChat
+                      format={format}
+                      setFormat={setFormat}
+                      showFormat={hasEditor}
                       focus={focus}
                       project={editing}
                       refresh={refresh}

@@ -43,6 +43,7 @@ import {
   changeTimeline,
   type DragMode,
   type TimelineSelection as Selection,
+  sceneAtFrame,
   sceneOffset,
 } from "./timeline-edit";
 import type { AudioAsset, Material } from "./types";
@@ -419,6 +420,8 @@ export default function ProjectTimeline({
   onSaved,
   onBack,
   viewing,
+  initialFormat,
+  returnToEdit,
   showProperties,
   onFocusLayer,
   readOnly = false,
@@ -434,6 +437,8 @@ export default function ProjectTimeline({
   onSaved: (id: string) => Promise<void>;
   onBack?: () => void;
   viewing: boolean;
+  initialFormat: NonNullable<EditablePlan["format"]>;
+  returnToEdit: () => void;
   showProperties: () => void;
   onFocusLayer: (focus?: {
     sceneId: string;
@@ -448,13 +453,14 @@ export default function ProjectTimeline({
   const [committed, setPlan] = useState<EditablePlan>(() =>
     video
       ? openSavedPlan(video.plan)
-      : { format: "9:16", scenes: [newGraphicScene("blank")] },
+      : { format: initialFormat, scenes: [newGraphicScene("blank")] },
   );
   const [preview, setPreview] = useState<EditablePlan>();
   const [dropFrame, setDropFrame] = useState<number>();
   const [saved, setSaved] = useState(committed);
   const [snap, setSnap] = useState(true);
   const [layerId, setLayerId] = useState<string>();
+  const { t: common } = useTranslation("common");
   const [playing, setPlaying] = useState(false);
   const inspector = useRef<HTMLDivElement>(null);
   const [catalog, setCatalog] = useState(false);
@@ -498,9 +504,33 @@ export default function ProjectTimeline({
     return () => onDirty(false);
   }, [dirty, isSaving, onDirty]);
 
-  useEffect(() => {
-    if (viewing) setTargeting(false);
+  // Preview may cross scene boundaries. Keep the edit selection and scroll state mounted.
+  const resumeFrame = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const current = player.current;
+    if (!current) return;
+    if (viewing) {
+      setTargeting(false);
+      resumeFrame.current = current.getCurrentFrame();
+    } else if (resumeFrame.current !== null) {
+      current.pause();
+      current.seekTo(resumeFrame.current);
+      resumeFrame.current = null;
+    }
   }, [viewing]);
+  function editPausedFrame() {
+    const frame = player.current?.getCurrentFrame() ?? 0;
+    const index = sceneAtFrame(plan, frame);
+    if (index < 0) return;
+    resumeFrame.current = frame;
+    if (index !== selection.scene) {
+      setSelection({ scene: index, effect: null });
+      setLayerId(undefined);
+      setCatalog(false);
+    }
+    showProperties();
+    returnToEdit();
+  }
   const layers = scene?.graphic?.layers ?? [];
   const chosen = layers.find((l) => l.id === layerId);
   useEffect(() => {
@@ -600,11 +630,8 @@ export default function ProjectTimeline({
     const current = player.current;
     if (!current) return;
     const sync = ({ detail: { frame } }: { detail: { frame: number } }) => {
-      if (gesture.current || pendingFrame.current !== null) return;
-      const index = committed.scenes.findIndex(
-        (scene, i) =>
-          frame < sceneOffset(committed, i) + scene.durationInFrames,
-      );
+      if (viewing || gesture.current || pendingFrame.current !== null) return;
+      const index = sceneAtFrame(committed, frame);
       if (index >= 0 && index !== selection.scene) {
         setSelection({ scene: index, effect: null });
         setTargeting(false);
@@ -616,7 +643,7 @@ export default function ProjectTimeline({
       current.removeEventListener("frameupdate", sync);
       current.removeEventListener("seeked", sync);
     };
-  }, [committed, selection.scene]);
+  }, [committed, selection.scene, viewing]);
 
   function snapshot(): Snapshot {
     return {
@@ -808,11 +835,7 @@ export default function ProjectTimeline({
     if (busy || saving.current) return;
     setLayerId(undefined);
     const frame = player.current?.getCurrentFrame() ?? 0;
-    const index =
-      selectedScene ??
-      plan.scenes.findIndex(
-        (item, i) => frame < sceneOffset(plan, i) + item.durationInFrames,
-      );
+    const index = selectedScene ?? sceneAtFrame(plan, frame);
     if (index < 0) return;
     const current = plan.scenes[index];
     if (
@@ -925,6 +948,15 @@ export default function ProjectTimeline({
   return (
     <div className="project-video-editor">
       <div className="editor-preview" id="project-preview">
+        {viewing && !playing && total > 0 && (
+          <button
+            className="edit-paused"
+            type="button"
+            onClick={editPausedFrame}
+          >
+            {common("frameEdit")}
+          </button>
+        )}
         {onBack && (
           <button
             className="return-project"
